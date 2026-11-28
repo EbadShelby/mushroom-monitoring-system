@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use App\Models\Setting;
+use Carbon\CarbonInterface;
 
 class LedSchedule
 {
@@ -31,6 +32,28 @@ class LedSchedule
         return $onHour < $offHour
             ? $currentHour >= $onHour && $currentHour < $offHour
             : $currentHour >= $onHour || $currentHour < $offHour;
+    }
+
+    /**
+     * Start timestamp of the active LED ON window (or null if currently outside it).
+     */
+    public static function currentOnWindowStart(): ?CarbonInterface
+    {
+        if (! self::isWithinOnWindow()) {
+            return null;
+        }
+
+        ['on_hour' => $onHour, 'off_hour' => $offHour] = self::window();
+        $now = now();
+        $currentHour = (int) $now->format('G');
+
+        $start = $now->copy()->setTime($onHour, 0, 0);
+
+        if ($onHour >= $offHour && $currentHour < $offHour) {
+            return $start->subDay();
+        }
+
+        return $start;
     }
 
     /**

@@ -3,6 +3,7 @@
 use App\Models\ActuatorLog;
 use App\Models\GrowingCycle;
 use App\Models\SensorReading;
+use App\Models\Setting;
 use App\Services\FirebaseService;
 use App\Services\SmsService;
 use App\Services\ThresholdService;
@@ -161,18 +162,84 @@ test('humidifier uses an inner control band so humidity stays in range', functio
         ->and(collect($result['alerts'])->contains('sensor', 'humidity'))->toBe($sendsSms);
 })->with('humidity control band (75-95)');
 
-test('low light triggers alert during LED daytime schedule', function () {
+test('low light triggers alert after three consecutive low readings during LED daytime schedule', function () {
     $this->travelTo(now()->setTime(12, 0));
 
-    $result = app(ThresholdService::class)->evaluate(['light_level' => 50]);
+    SensorReading::create(['light_level' => 50, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 45, 'recorded_at' => now()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 50]);
 
     expect(collect($result['alerts'])->pluck('sensor'))->toContain('light');
+});
+
+test('low light does not trigger alert on transient or reconnect single low reading', function () {
+    $this->travelTo(now()->setTime(12, 0));
+
+    SensorReading::create(['light_level' => 330, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 330, 'recorded_at' => now()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 0.8]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
+});
+
+test('low light is still suppressed after only two consecutive low readings', function () {
+    $this->travelTo(now()->setTime(12, 0));
+
+    SensorReading::create(['light_level' => 330, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 10, 'recorded_at' => now()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 0.8]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
+});
+
+test('stale low light readings from before an outage do not trigger a debounced alert', function () {
+    $this->travelTo(now()->setTime(6, 14, 31));
+
+    SensorReading::create(['light_level' => 0.8, 'recorded_at' => now()->setTime(5, 56, 57)]);
+    SensorReading::create(['light_level' => 0.8, 'recorded_at' => now()->setTime(5, 57, 8)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 0.8]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
+});
+
+test('nighttime dark readings before led_on_hour do not count toward daytime low light debounce', function () {
+    $this->travelTo(now()->setTime(6, 2, 10));
+
+    SensorReading::create(['light_level' => 0.8, 'recorded_at' => now()->setTime(5, 59, 40)]);
+    SensorReading::create(['light_level' => 0.8, 'recorded_at' => now()->setTime(5, 59, 50)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 0.8]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
+});
+
+test('low light alert is suppressed when manual LED override is active', function () {
+    $this->travelTo(now()->setTime(12, 0));
+    Setting::set('override_led', '1');
+
+    SensorReading::create(['light_level' => 10, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 10, 'recorded_at' => now()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 10]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
 });
 
 test('low light does not trigger alert during LED nighttime schedule', function () {
     $this->travelTo(now()->setTime(20, 0));
 
-    $result = app(ThresholdService::class)->evaluate(['light_level' => 0]);
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 0]);
 
     expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
 });
@@ -180,7 +247,8 @@ test('low light does not trigger alert during LED nighttime schedule', function 
 test('high light still triggers alert during LED nighttime schedule', function () {
     $this->travelTo(now()->setTime(20, 0));
 
-    $result = app(ThresholdService::class)->evaluate(['light_level' => 1200]);
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['light_level' => 1200]);
 
     expect(collect($result['alerts'])->pluck('sensor'))->toContain('light');
 });
@@ -188,12 +256,18 @@ test('high light still triggers alert during LED nighttime schedule', function (
 test('low light is suppressed during the 2-minute LED turn-on grace period at 6am', function () {
     $this->travelTo(now()->setTime(6, 0, 30));
 
-    $duringGrace = app(ThresholdService::class)->evaluate(['light_level' => 50]);
+    SensorReading::create(['light_level' => 50, 'recorded_at' => now()->setTime(6, 0, 10)]);
+    SensorReading::create(['light_level' => 50, 'recorded_at' => now()->setTime(6, 0, 20)]);
+
+    $duringGrace = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['light_level' => 50]);
     expect(collect($duringGrace['alerts'])->pluck('sensor'))->not->toContain('light');
 
     $this->travelTo(now()->setTime(6, 3, 0));
 
-    $afterGrace = app(ThresholdService::class)->evaluate(['light_level' => 50]);
+    SensorReading::create(['light_level' => 50, 'recorded_at' => now()->setTime(6, 2, 40)]);
+    SensorReading::create(['light_level' => 50, 'recorded_at' => now()->setTime(6, 2, 50)]);
+
+    $afterGrace = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['light_level' => 50]);
     expect(collect($afterGrace['alerts'])->pluck('sensor'))->toContain('light');
 });
 

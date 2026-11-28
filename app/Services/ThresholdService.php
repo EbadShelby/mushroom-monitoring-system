@@ -44,6 +44,19 @@ class ThresholdService
     private const HUMIDIFIER_STALL_MINUTES = 5;
 
     /**
+     * Consecutive recent light readings required below light_min before
+     * raising a low-light alert, filtering out transient drops (e.g. first
+     * reading after a reconnect before the ESP32 polls actuator commands).
+     */
+    private const LIGHT_ALERT_CONSECUTIVE_READINGS = 3;
+
+    /**
+     * Maximum age (in minutes) of prior readings counted as consecutive for
+     * low-light alert debouncing, so stale readings from before an outage are ignored.
+     */
+    private const LIGHT_DEBOUNCE_WINDOW_MINUTES = 5;
+
+    /**
      * Consecutive recent soil moisture readings required below a threshold before
      * raising a soil alert, filtering out transient ADC/wiring glitches to 0%.
      */
@@ -279,14 +292,21 @@ class ThresholdService
         if (isset($reading['light_level'])) {
             $light = (float) $reading['light_level'];
 
-            // Only alert on low light during the active LED ON window (after a short turn-on grace period).
-            if ($light < $t['light_min'] && LedSchedule::isWithinOnWindowAfterGrace()) {
-                $alerts[] = $this->alert(
-                    sensor: 'light',
-                    value: $light,
-                    threshold: "below {$t['light_min']} lux",
-                    message: "[MushroomIoT] Light LOW: {$light} lux (min: {$t['light_min']} lux). Please check the grow light and light sensor.",
-                );
+            // Only alert on low light during the active LED ON window (after a short turn-on grace period),
+            // when manual LED override is not active, and only after sustained low readings.
+            if ($light < $t['light_min']
+                && LedSchedule::isWithinOnWindowAfterGrace()
+                && Setting::get('override_led') !== '1') {
+                $recentLightReadings = $this->recentLightReadings($light, $currentReadingId);
+
+                if ($this->isSustainedLightBelow($recentLightReadings, (float) $t['light_min'])) {
+                    $alerts[] = $this->alert(
+                        sensor: 'light',
+                        value: $light,
+                        threshold: "below {$t['light_min']} lux",
+                        message: "[MushroomIoT] Light LOW: {$light} lux (min: {$t['light_min']} lux). Please check the grow light and light sensor.",
+                    );
+                }
             } elseif ($light > $t['light_max']) {
                 $alerts[] = $this->alert(
                     sensor: 'light',
@@ -365,6 +385,55 @@ class ThresholdService
             'triggered_by' => 'system',
             'triggered_at' => now(),
         ]);
+    }
+
+    /**
+     * Return the current light level followed by the most recent prior
+     * non-null readings within the debounce window (clamped to the current
+     * LED ON window start so nighttime readings are never counted).
+     *
+     * @return list<float>
+     */
+    private function recentLightReadings(float $currentLight, ?int $currentReadingId): array
+    {
+        $priorNeeded = self::LIGHT_ALERT_CONSECUTIVE_READINGS - 1;
+        $since = now()->subMinutes(self::LIGHT_DEBOUNCE_WINDOW_MINUTES);
+        $windowStart = LedSchedule::currentOnWindowStart();
+
+        if ($windowStart !== null && $windowStart->gt($since)) {
+            $since = $windowStart;
+        }
+
+        $prior = SensorReading::query()
+            ->whereNotNull('light_level')
+            ->where('recorded_at', '>=', $since)
+            ->when($currentReadingId !== null, fn ($query) => $query->where('id', '<', $currentReadingId))
+            ->orderByDesc('recorded_at')
+            ->orderByDesc('id')
+            ->limit($priorNeeded)
+            ->pluck('light_level')
+            ->map(static fn ($value): float => (float) $value)
+            ->all();
+
+        return [$currentLight, ...array_values($prior)];
+    }
+
+    /**
+     * @param  list<float>  $readings
+     */
+    private function isSustainedLightBelow(array $readings, float $threshold): bool
+    {
+        if (count($readings) < self::LIGHT_ALERT_CONSECUTIVE_READINGS) {
+            return false;
+        }
+
+        foreach ($readings as $value) {
+            if ($value >= $threshold) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**
