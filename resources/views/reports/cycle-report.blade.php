@@ -83,19 +83,19 @@
     <div class="breach-grid">
         <div class="breach-card {{ $breachSummary['temperature'] === 0 ? 'ok' : '' }}">
             <div class="breach-num">{{ number_format($breachSummary['temperature']) }}</div>
-            <div class="breach-label">Temperature Breaches<br>(outside 26–32°C)</div>
+            <div class="breach-label">Temperature Breaches<br>(outside {{ $thresholds['temp_min'] }}–{{ $thresholds['temp_max'] }}°C)</div>
         </div>
         <div class="breach-card {{ $breachSummary['humidity'] === 0 ? 'ok' : '' }}">
             <div class="breach-num">{{ number_format($breachSummary['humidity']) }}</div>
-            <div class="breach-label">Humidity Breaches<br>(outside 75–95%)</div>
+            <div class="breach-label">Humidity Breaches<br>(outside {{ $thresholds['humidity_low'] }}–{{ $thresholds['humidity_high'] }}%)</div>
         </div>
         <div class="breach-card {{ $breachSummary['co2'] === 0 ? 'ok' : '' }}">
             <div class="breach-num">{{ number_format($breachSummary['co2']) }}</div>
-            <div class="breach-label">CO₂ Breaches<br>(above 1000 ppm)</div>
+            <div class="breach-label">CO₂ Breaches<br>(above {{ number_format($thresholds['co2_max']) }} ppm)</div>
         </div>
         <div class="breach-card {{ $breachSummary['soil_moisture'] === 0 ? 'ok' : '' }}">
             <div class="breach-num">{{ number_format($breachSummary['soil_moisture']) }}</div>
-            <div class="breach-label">Substrate Moisture Alerts<br>(below 60%)</div>
+            <div class="breach-label">Substrate Moisture Alerts<br>(below {{ $thresholds['soil_warning'] }}%)</div>
         </div>
     </div>
 </div>

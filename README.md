@@ -91,7 +91,7 @@ The system evaluates incoming sensor readings against a unified set of configura
 
 | Environmental Factor      | Default Target Range       | Sensor     | System Automation & Alert Logic                                                              |
 | :------------------------ | :------------------------- | :--------- | :------------------------------------------------------------------------------------------- |
-| 🌡️ **Temperature**        | **26–32°C**                | DHT22      | `< 26°C` → Low temp SMS alert. `> 32°C` → High temp SMS alert (no auto-cooling).             |
+| 🌡️ **Temperature**        | **24–32°C**                | DHT22      | `< 24°C` → Low temp SMS alert. `> 32°C` → High temp SMS alert (no auto-cooling).             |
 | 💧 **Humidity**           | **75–95% RH**              | DHT22      | `<= 78%` → Auto-activate humidifier (SMS only if `< 75%`). `>= 93%` → Deactivate humidifier. |
 | 🌬️ **CO₂ Level**          | **< 1,000 ppm**            | MQ-135     | `> 1,000 ppm` → High CO₂ SMS alert (calibrated from clean-air $R_0$ baseline at 400 ppm).    |
 | 💡 **Light Level**        | **200–800 lux** (Indirect) | BH1750     | `< 200 lux` → Alert during daytime LED-ON window only. `> 800 lux` → Alert 24/7.             |

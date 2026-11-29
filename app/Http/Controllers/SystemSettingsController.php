@@ -76,12 +76,17 @@ class SystemSettingsController extends Controller
         ]);
 
         $defaults = ThresholdService::defaultThresholdSettings();
-        $hasHumidifierInput = array_key_exists('humidifier_on_at', $data) && $data['humidifier_on_at'] !== null
-            || array_key_exists('humidifier_off_at', $data) && $data['humidifier_off_at'] !== null;
+        $hasHumidifierInput = array_key_exists('humidifier_on_at', $data)
+            || array_key_exists('humidifier_off_at', $data);
 
         if ($hasHumidifierInput) {
-            $effectiveOn = (float) ($data['humidifier_on_at'] ?? Setting::get('humidifier_on_at') ?? $defaults['humidifier_on_at']);
-            $effectiveOff = (float) ($data['humidifier_off_at'] ?? Setting::get('humidifier_off_at') ?? $defaults['humidifier_off_at']);
+            $effectiveOn = array_key_exists('humidifier_on_at', $data)
+                ? (float) ($data['humidifier_on_at'] ?? $defaults['humidifier_on_at'])
+                : (float) (Setting::get('humidifier_on_at') ?? $defaults['humidifier_on_at']);
+
+            $effectiveOff = array_key_exists('humidifier_off_at', $data)
+                ? (float) ($data['humidifier_off_at'] ?? $defaults['humidifier_off_at'])
+                : (float) (Setting::get('humidifier_off_at') ?? $defaults['humidifier_off_at']);
 
             if ($effectiveOff < $effectiveOn + 2) {
                 return response()->json([
@@ -93,10 +98,31 @@ class SystemSettingsController extends Controller
             }
         }
 
+        $resettableKeys = [
+            'threshold_temp_min',
+            'threshold_temp_max',
+            'threshold_humidity_low',
+            'threshold_humidity_high',
+            'threshold_co2_max',
+            'threshold_light_min',
+            'threshold_light_max',
+            'threshold_soil_warning',
+            'threshold_soil_critical',
+            'humidifier_on_at',
+            'humidifier_off_at',
+        ];
+
         $updatedKeys = [];
         foreach ($data as $key => $value) {
-            if ($value !== null) {
+            if ($value !== null && $value !== '') {
                 Setting::set($key, (string) $value);
+                $updatedKeys[] = $key;
+            } elseif (in_array($key, $resettableKeys, true)) {
+                if (Setting::where('key', $key)->delete() > 0) {
+                    $updatedKeys[] = $key;
+                }
+            } elseif ($key === 'sms_recipients') {
+                Setting::set('sms_recipients', '');
                 $updatedKeys[] = $key;
             }
         }

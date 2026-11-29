@@ -50,6 +50,14 @@ interface CycleDetail extends GrowingCycle {
 
 const props = defineProps<{
     cycle: CycleDetail;
+    thresholds?: {
+        temp_min: number;
+        temp_max: number;
+        humidity_low: number;
+        humidity_high: number;
+        co2_max: number;
+        soil_warning: number;
+    };
     dailyAverages?: DailySensorAverage[];
     breachSummary?: ThresholdBreachSummary;
     measurements?: MushroomMeasurement[];
@@ -150,40 +158,44 @@ const co2Chart = computed(() => buildAvgChart('avg_co2', '#a78bfa'));
 const lightChart = computed(() => buildAvgChart('avg_light', '#fbbf24'));
 
 // ── Breach summary ─────────────────────────────────────────────────────────────
-const breachCards = computed(() => [
-    {
-        label: 'Temperature',
-        value: props.breachSummary?.temperature ?? 0,
-        range: '26–32°C',
-        icon: Thermometer,
-        color: 'text-orange-400',
-        bg: 'bg-orange-500/10',
-    },
-    {
-        label: 'Humidity',
-        value: props.breachSummary?.humidity ?? 0,
-        range: '75–95%',
-        icon: Droplets,
-        color: 'text-cyan-400',
-        bg: 'bg-cyan-500/10',
-    },
-    {
-        label: 'CO₂',
-        value: props.breachSummary?.co2 ?? 0,
-        range: '≤ 1000ppm',
-        icon: Wind,
-        color: 'text-purple-400',
-        bg: 'bg-purple-500/10',
-    },
-    {
-        label: 'Substrate Moisture',
-        value: props.breachSummary?.soil_moisture ?? 0,
-        range: '≥ 60%',
-        icon: Leaf,
-        color: 'text-amber-400',
-        bg: 'bg-amber-500/10',
-    },
-]);
+const breachCards = computed(() => {
+    const t = props.thresholds;
+
+    return [
+        {
+            label: 'Temperature',
+            value: props.breachSummary?.temperature ?? 0,
+            range: `${t?.temp_min ?? 24}–${t?.temp_max ?? 32}°C`,
+            icon: Thermometer,
+            color: 'text-orange-400',
+            bg: 'bg-orange-500/10',
+        },
+        {
+            label: 'Humidity',
+            value: props.breachSummary?.humidity ?? 0,
+            range: `${t?.humidity_low ?? 75}–${t?.humidity_high ?? 95}%`,
+            icon: Droplets,
+            color: 'text-cyan-400',
+            bg: 'bg-cyan-500/10',
+        },
+        {
+            label: 'CO₂',
+            value: props.breachSummary?.co2 ?? 0,
+            range: `≤ ${t?.co2_max ?? 1000}ppm`,
+            icon: Wind,
+            color: 'text-purple-400',
+            bg: 'bg-purple-500/10',
+        },
+        {
+            label: 'Substrate Moisture',
+            value: props.breachSummary?.soil_moisture ?? 0,
+            range: `≥ ${t?.soil_warning ?? 60}%`,
+            icon: Leaf,
+            color: 'text-amber-400',
+            bg: 'bg-amber-500/10',
+        },
+    ];
+});
 
 // ── Add Measurement modal ──────────────────────────────────────────────────────
 const showMeasureModal = ref(false);

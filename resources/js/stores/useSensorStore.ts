@@ -5,8 +5,60 @@ import { ref as vRef, computed } from 'vue';
 import { getDb } from '@/lib/firebase';
 import type { SensorData, ActuatorData } from '@/types/sensor';
 
+export interface SensorThresholds {
+    temp_min: number;
+    temp_max: number;
+    humidity_low: number;
+    humidity_high: number;
+    co2_max: number;
+    light_min: number;
+    light_max: number;
+    soil_warning: number;
+    soil_critical: number;
+}
+
+const DEFAULT_THRESHOLDS: SensorThresholds = {
+    temp_min: 24,
+    temp_max: 32,
+    humidity_low: 75,
+    humidity_high: 95,
+    co2_max: 1000,
+    light_min: 200,
+    light_max: 800,
+    soil_warning: 60,
+    soil_critical: 40,
+};
+
 export const useSensorStore = defineStore('sensor', () => {
     // --- State ---
+    const thresholds = vRef<SensorThresholds>({ ...DEFAULT_THRESHOLDS });
+
+    function setThresholds(next?: Partial<SensorThresholds> | null): void {
+        if (!next) {
+            return;
+        }
+
+        thresholds.value = {
+            temp_min: Number(next.temp_min ?? DEFAULT_THRESHOLDS.temp_min),
+            temp_max: Number(next.temp_max ?? DEFAULT_THRESHOLDS.temp_max),
+            humidity_low: Number(
+                next.humidity_low ?? DEFAULT_THRESHOLDS.humidity_low,
+            ),
+            humidity_high: Number(
+                next.humidity_high ?? DEFAULT_THRESHOLDS.humidity_high,
+            ),
+            co2_max: Number(next.co2_max ?? DEFAULT_THRESHOLDS.co2_max),
+            light_min: Number(next.light_min ?? DEFAULT_THRESHOLDS.light_min),
+            light_max: Number(next.light_max ?? DEFAULT_THRESHOLDS.light_max),
+            soil_warning: Number(
+                next.soil_warning ?? DEFAULT_THRESHOLDS.soil_warning,
+            ),
+            soil_critical: Number(
+                next.soil_critical ?? DEFAULT_THRESHOLDS.soil_critical,
+            ),
+        };
+    }
+
     const sensors = vRef<SensorData>({
         temperature: null,
         humidity: null,
@@ -59,16 +111,17 @@ export const useSensorStore = defineStore('sensor', () => {
     const temperatureStatus = computed(
         (): 'normal' | 'warning' | 'critical' => {
             const temp = sensors.value.temperature;
+            const t = thresholds.value;
 
             if (temp === null) {
                 return 'critical';
             }
 
-            if (temp < 24 || temp > 35) {
+            if (temp < t.temp_min - 2 || temp > t.temp_max + 3) {
                 return 'critical';
             }
 
-            if (temp < 26 || temp > 32) {
+            if (temp < t.temp_min || temp > t.temp_max) {
                 return 'warning';
             }
 
@@ -78,16 +131,17 @@ export const useSensorStore = defineStore('sensor', () => {
 
     const humidityStatus = computed((): 'normal' | 'warning' | 'critical' => {
         const hum = sensors.value.humidity;
+        const t = thresholds.value;
 
         if (hum === null) {
             return 'critical';
         }
 
-        if (hum < 70) {
+        if (hum < t.humidity_low - 5) {
             return 'critical';
         }
 
-        if (hum < 75 || hum > 95) {
+        if (hum < t.humidity_low || hum > t.humidity_high) {
             return 'warning';
         }
 
@@ -96,16 +150,17 @@ export const useSensorStore = defineStore('sensor', () => {
 
     const co2Status = computed((): 'normal' | 'warning' | 'critical' => {
         const co2 = sensors.value.co2_raw;
+        const t = thresholds.value;
 
         if (co2 === null) {
             return 'critical';
         }
 
-        if (co2 > 1500) {
+        if (co2 > t.co2_max + 500) {
             return 'critical';
         }
 
-        if (co2 > 1000) {
+        if (co2 > t.co2_max) {
             return 'warning';
         }
 
@@ -114,16 +169,17 @@ export const useSensorStore = defineStore('sensor', () => {
 
     const lightStatus = computed((): 'normal' | 'warning' | 'critical' => {
         const light = sensors.value.light_level;
+        const t = thresholds.value;
 
         if (light === null) {
             return 'normal';
         }
 
-        if (light < 100 || light > 1000) {
+        if (light < Math.max(0, t.light_min - 100) || light > t.light_max + 200) {
             return 'critical';
         }
 
-        if (light < 200 || light > 800) {
+        if (light < t.light_min || light > t.light_max) {
             return 'warning';
         }
 
@@ -132,16 +188,17 @@ export const useSensorStore = defineStore('sensor', () => {
 
     const soilStatus = computed((): 'normal' | 'warning' | 'critical' => {
         const soil = sensors.value.soil_moisture;
+        const t = thresholds.value;
 
         if (soil === null) {
             return 'normal';
         }
 
-        if (soil < 40) {
+        if (soil < t.soil_critical) {
             return 'critical';
         }
 
-        if (soil < 60) {
+        if (soil < t.soil_warning) {
             return 'warning';
         }
 
@@ -210,6 +267,7 @@ export const useSensorStore = defineStore('sensor', () => {
 
     return {
         // State
+        thresholds,
         sensors,
         actuators,
         isConnected,
@@ -222,6 +280,7 @@ export const useSensorStore = defineStore('sensor', () => {
         lightStatus,
         soilStatus,
         // Actions
+        setThresholds,
         startListening,
         stopListening,
     };

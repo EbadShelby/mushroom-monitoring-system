@@ -4,6 +4,7 @@ use App\Models\ActuatorLog;
 use App\Models\GrowingCycle;
 use App\Models\MushroomMeasurement;
 use App\Models\SensorReading;
+use App\Models\Setting;
 use App\Models\User;
 
 test('authorized user can create growing cycle with single common substrate', function () {
@@ -501,4 +502,45 @@ test('cycle compare requires at least two distinct valid cycle ids', function ()
         ->getJson('/api/cycles/compare?ids[]='.$cycle->id)
         ->assertStatus(422)
         ->assertJsonValidationErrors('ids');
+});
+
+test('breach summary and dashboard respect custom environmental thresholds saved in settings', function () {
+    $user = User::factory()->create(['role' => 'admin']);
+
+    Setting::set('threshold_temp_min', '27');
+    Setting::set('threshold_temp_max', '31');
+    Setting::set('threshold_co2_max', '900');
+
+    $cycle = GrowingCycle::create([
+        'name' => 'Custom Threshold Cycle',
+        'mushroom_variety' => 'Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 25.5, // normal under 24-32 default, breach under custom 27-31
+        'humidity' => 84.0,
+        'co2_raw' => 950,      // normal under 1000 default, breach under custom 900
+        'light_level' => 300,
+        'soil_moisture' => 65,
+        'soil_status' => 'moist',
+        'recorded_at' => now(),
+    ]);
+
+    $summary = $cycle->breachSummary();
+
+    expect($summary['temperature'])->toBe(1)
+        ->and($summary['co2'])->toBe(1)
+        ->and($summary['humidity'])->toBe(0);
+
+    $this->actingAs($user)
+        ->get('/dashboard')
+        ->assertOk()
+        ->assertInertia(fn ($page) => $page
+            ->where('thresholds.temp_min', 27)
+            ->where('thresholds.temp_max', 31)
+            ->where('thresholds.co2_max', 900));
 });

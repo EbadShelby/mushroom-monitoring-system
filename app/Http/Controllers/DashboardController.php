@@ -8,6 +8,7 @@ use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Models\SensorReading;
 use App\Services\HumidifierMistService;
+use App\Services\ThresholdService;
 use App\Support\LedSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -16,7 +17,10 @@ use Inertia\Response;
 
 class DashboardController extends Controller
 {
-    public function __construct(private HumidifierMistService $mist) {}
+    public function __construct(
+        private HumidifierMistService $mist,
+        private ThresholdService $thresholdService,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -28,6 +32,7 @@ class DashboardController extends Controller
             'tank' => $this->mist->tank(now()),
             'mist' => fn () => $this->mist->summary(),
             'ledSchedule' => fn () => LedSchedule::window(),
+            'thresholds' => fn () => $this->thresholdService->thresholds(),
             'lastHumidifierOffAt' => fn () => ActuatorLog::query()
                 ->where('actuator', 'humidifier')
                 ->where('action', 'off')

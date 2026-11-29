@@ -6,6 +6,7 @@ use App\Models\GrowingCycle;
 use App\Models\MushroomMeasurement;
 use App\Models\SensorReading;
 use App\Models\UserLog;
+use App\Services\ThresholdService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -84,10 +85,12 @@ class GrowingCycleController extends Controller
             ->get()
             ->keyBy('growing_cycle_id');
 
-        $payload = $cycles->map(function (GrowingCycle $cycle) use ($sensorAverages, $harvestStats): array {
+        $thresholds = app(ThresholdService::class)->thresholds();
+
+        $payload = $cycles->map(function (GrowingCycle $cycle) use ($sensorAverages, $harvestStats, $thresholds): array {
             $avg = $sensorAverages->get($cycle->id);
             $harvest = $harvestStats->get($cycle->id);
-            $breaches = $cycle->breachSummary();
+            $breaches = $cycle->breachSummary($thresholds);
             $totalBreaches = $breaches['temperature']
                 + $breaches['humidity']
                 + $breaches['co2']
@@ -169,7 +172,10 @@ class GrowingCycleController extends Controller
 
     public function show(GrowingCycle $cycle): Response
     {
+        $thresholds = app(ThresholdService::class)->thresholds();
+
         return Inertia::render('cycles/Show', [
+            'thresholds' => $thresholds,
             'cycle' => [
                 'id' => $cycle->id,
                 'name' => $cycle->name,
@@ -196,7 +202,7 @@ class GrowingCycleController extends Controller
                     ->get();
             }),
 
-            'breachSummary' => Inertia::defer(fn () => $cycle->breachSummary()),
+            'breachSummary' => Inertia::defer(fn () => $cycle->breachSummary($thresholds)),
 
             'measurements' => Inertia::defer(fn () => $cycle->measurements()
                 ->with('user:id,name')

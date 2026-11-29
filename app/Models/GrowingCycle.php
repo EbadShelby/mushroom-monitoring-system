@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ThresholdService;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Carbon;
@@ -81,13 +82,23 @@ class GrowingCycle extends Model
 
     /**
      * Count out-of-range threshold breaches per sensor using a rolling 15-minute
-     * cooldown (matching the SMS alert cooldown). High-humidity spikes (> 95%)
-     * within 3 minutes after the humidifier shuts off are ignored while mist settles.
+     * cooldown (matching the SMS alert cooldown). High-humidity spikes above the
+     * upper target within 3 minutes after the humidifier shuts off are ignored
+     * while mist settles.
      *
+     * @param  array<string, mixed>|null  $thresholds
      * @return array{temperature: int, humidity: int, co2: int, soil_moisture: int, total_readings: int}
      */
-    public function breachSummary(): array
+    public function breachSummary(?array $thresholds = null): array
     {
+        $t = $thresholds ?? app(ThresholdService::class)->thresholds();
+        $tempMin = (float) $t['temp_min'];
+        $tempMax = (float) $t['temp_max'];
+        $humLow = (float) $t['humidity_low'];
+        $humHigh = (float) $t['humidity_high'];
+        $co2Max = (float) $t['co2_max'];
+        $soilWarning = (float) $t['soil_warning'];
+
         $readings = $this->sensorReadings()
             ->orderBy('recorded_at')
             ->orderBy('id')
@@ -118,19 +129,19 @@ class GrowingCycle extends Model
         return [
             'temperature' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->temperature !== null && ($r->temperature < 26 || $r->temperature > 32),
+                static fn (SensorReading $r): bool => $r->temperature !== null && ($r->temperature < $tempMin || $r->temperature > $tempMax),
             ),
             'humidity' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->humidity !== null && ($r->humidity < 75 || ($r->humidity > 95 && ! $isPostOffSettling($r))),
+                static fn (SensorReading $r): bool => $r->humidity !== null && ($r->humidity < $humLow || ($r->humidity > $humHigh && ! $isPostOffSettling($r))),
             ),
             'co2' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->co2_raw !== null && $r->co2_raw > 1000,
+                static fn (SensorReading $r): bool => $r->co2_raw !== null && $r->co2_raw > $co2Max,
             ),
             'soil_moisture' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->soil_moisture !== null && $r->soil_moisture < 60,
+                static fn (SensorReading $r): bool => $r->soil_moisture !== null && $r->soil_moisture < $soilWarning,
             ),
             'total_readings' => $readings->count(),
         ];

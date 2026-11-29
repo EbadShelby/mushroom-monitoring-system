@@ -45,6 +45,20 @@ const tabs: { id: Tab; label: string; icon: unknown }[] = [
 ];
 
 // ---------- Settings Form ----------
+const THRESHOLD_KEYS: (keyof SystemSettingsType)[] = [
+    'threshold_temp_min',
+    'threshold_temp_max',
+    'threshold_humidity_low',
+    'threshold_humidity_high',
+    'threshold_co2_max',
+    'threshold_light_min',
+    'threshold_light_max',
+    'threshold_soil_warning',
+    'threshold_soil_critical',
+    'humidifier_on_at',
+    'humidifier_off_at',
+];
+
 const savedSettings = ref<SystemSettingsType>({ ...props.settings });
 const settingsForm = ref<SystemSettingsType>({ ...props.settings });
 const savingSettings = ref(false);
@@ -60,14 +74,40 @@ function thresholdPlaceholder(key: keyof SystemSettingsType): string {
     return fallback !== undefined ? String(fallback) : '';
 }
 
-async function saveSettings() {
+function buildThresholdPayload(): Record<string, string | null> {
+    const payload: Record<string, string | null> = {};
+
+    for (const key of THRESHOLD_KEYS) {
+        const raw = settingsForm.value[key];
+        payload[key] =
+            raw !== undefined && raw !== null && String(raw).trim() !== ''
+                ? String(raw).trim()
+                : null;
+    }
+
+    if (settingsForm.value.led_on_hour !== undefined) {
+        payload.led_on_hour = String(settingsForm.value.led_on_hour);
+    }
+
+    if (settingsForm.value.led_off_hour !== undefined) {
+        payload.led_off_hour = String(settingsForm.value.led_off_hour);
+    }
+
+    return payload;
+}
+
+async function saveThresholds() {
     savingSettings.value = true;
 
     try {
-        await axios.put('/api/settings', settingsForm.value);
+        const payload = buildThresholdPayload();
+        await axios.put('/api/settings', payload);
 
-        for (const [k, v] of Object.entries(settingsForm.value)) {
-            if (v !== undefined && v !== null && v !== '') {
+        for (const [k, v] of Object.entries(payload)) {
+            if (v === null) {
+                delete (savedSettings.value as Record<string, unknown>)[k];
+                (settingsForm.value as Record<string, unknown>)[k] = '';
+            } else {
                 (savedSettings.value as Record<string, unknown>)[k] = v;
             }
         }
@@ -75,6 +115,34 @@ async function saveSettings() {
         toast.success('Settings saved.');
     } catch (e: any) {
         toast.error(e.response?.data?.message || 'Failed to save settings.');
+    } finally {
+        savingSettings.value = false;
+    }
+}
+
+async function resetThresholdDefaults() {
+    for (const key of THRESHOLD_KEYS) {
+        (settingsForm.value as Record<string, unknown>)[key] = '';
+    }
+
+    settingsForm.value.led_on_hour = '6';
+    settingsForm.value.led_off_hour = '18';
+
+    await saveThresholds();
+}
+
+async function saveSmsRecipients() {
+    savingSettings.value = true;
+
+    try {
+        const value = settingsForm.value.sms_recipients ?? '';
+        await axios.put('/api/settings', { sms_recipients: value });
+        savedSettings.value.sms_recipients = value;
+        toast.success('SMS recipients saved.');
+    } catch (e: any) {
+        toast.error(
+            e.response?.data?.message || 'Failed to save SMS recipients.',
+        );
     } finally {
         savingSettings.value = false;
     }
@@ -156,7 +224,11 @@ function formatHour(hour: number | string | undefined | null): string {
                 </div>
 
                 <!-- ======= SENSOR THRESHOLDS TAB ======= -->
-                <div v-if="activeTab === 'thresholds'" class="space-y-6">
+                <form
+                    v-if="activeTab === 'thresholds'"
+                    class="space-y-6"
+                    @submit.prevent="saveThresholds"
+                >
                     <!-- Environmental Thresholds -->
                     <div
                         class="rounded-2xl border border-border/50 bg-card/60 p-6 shadow-sm backdrop-blur-md"
@@ -172,8 +244,9 @@ function formatHour(hour: number | string | undefined | null): string {
                                     ENVIRONMENTAL THRESHOLDS
                                 </h2>
                                 <p class="text-xs text-muted-foreground">
-                                    Target chamber bounds for humidifier
-                                    automation and SMS alerts
+                                    Target bounds used across the Dashboard,
+                                    Cycle breach counts, PDF reports, and SMS
+                                    alerts
                                 </p>
                             </div>
                         </div>
@@ -514,15 +587,25 @@ function formatHour(hour: number | string | undefined | null): string {
                         </div>
                     </div>
 
-                    <button
-                        id="btn-save-thresholds"
-                        @click="saveSettings"
-                        :disabled="savingSettings"
-                        class="rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-60"
-                    >
-                        {{ savingSettings ? 'Saving...' : 'Save Settings' }}
-                    </button>
-                </div>
+                    <div class="flex flex-wrap items-center gap-3">
+                        <button
+                            id="btn-save-thresholds"
+                            type="submit"
+                            :disabled="savingSettings"
+                            class="rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-60"
+                        >
+                            {{ savingSettings ? 'Saving...' : 'Save Settings' }}
+                        </button>
+                        <button
+                            type="button"
+                            :disabled="savingSettings"
+                            class="rounded-lg border border-border/60 bg-card px-4 py-2 text-sm font-medium text-muted-foreground transition-all hover:bg-muted hover:text-foreground disabled:opacity-60"
+                            @click="resetThresholdDefaults"
+                        >
+                            Reset to Defaults
+                        </button>
+                    </div>
+                </form>
 
                 <!-- ======= SMS RECIPIENTS TAB ======= -->
                 <div
@@ -605,7 +688,7 @@ function formatHour(hour: number | string | undefined | null): string {
                     </div>
                     <button
                         id="btn-save-sms"
-                        @click="saveSettings"
+                        @click="saveSmsRecipients"
                         :disabled="savingSettings"
                         class="rounded-lg bg-primary px-6 py-2 text-sm font-semibold text-primary-foreground transition-all hover:bg-primary/90 disabled:opacity-60"
                     >

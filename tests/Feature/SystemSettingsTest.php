@@ -13,7 +13,7 @@ test('admin can access settings page', function () {
     $response->assertStatus(200);
     $response->assertInertia(fn ($page) => $page
         ->component('SystemSettings')
-        ->where('thresholdDefaults.threshold_temp_min', 26)
+        ->where('thresholdDefaults.threshold_temp_min', 24)
         ->where('thresholdDefaults.threshold_temp_max', 32)
         ->where('thresholdDefaults.threshold_humidity_low', 75)
         ->where('thresholdDefaults.threshold_humidity_high', 95)
@@ -69,6 +69,22 @@ test('humidifier auto off must be at least 2 percent higher than auto on', funct
         ])
         ->assertStatus(422)
         ->assertJsonValidationErrors('humidifier_off_at');
+});
+
+test('clearing a saved threshold resets it back to the default', function () {
+    $admin = User::factory()->create(['role' => 'admin']);
+
+    $this->actingAs($admin)
+        ->putJson('/api/settings', ['threshold_temp_min' => 28])
+        ->assertOk();
+
+    $this->actingAs($admin)
+        ->putJson('/api/settings', ['threshold_temp_min' => null])
+        ->assertOk();
+
+    $this->actingAs($admin)
+        ->get('/dashboard')
+        ->assertInertia(fn ($page) => $page->where('thresholds.temp_min', 24));
 });
 
 test('non-admin user gets forbidden on settings page', function () {

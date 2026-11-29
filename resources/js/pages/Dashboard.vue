@@ -20,12 +20,13 @@ import {
 } from '@lucide/vue';
 import type { ApexOptions } from 'apexcharts';
 import axios from 'axios';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import VueApexCharts from 'vue3-apexcharts';
 import { dashboard } from '@/routes';
 import { refill as refillHumidifierTank } from '@/routes/actuators/humidifier';
 import { useSensorStore } from '@/stores/useSensorStore';
+import type { SensorThresholds } from '@/stores/useSensorStore';
 
 const showLightbox = ref(false);
 import type {
@@ -54,6 +55,7 @@ const props = defineProps<{
     chartData?: any[];
     tank?: HumidifierTank;
     ledSchedule?: { on_hour: number; off_hour: number };
+    thresholds?: Partial<SensorThresholds>;
     lastHumidifierOffAt?: string | null;
     mist?: HumidifierMist;
 }>();
@@ -64,6 +66,14 @@ const userRole = computed(
 );
 
 const store = useSensorStore();
+
+watch(
+    () => props.thresholds,
+    (next) => {
+        store.setThresholds(next);
+    },
+    { immediate: true },
+);
 
 const snapshotImage = computed(() => {
     return props.latestSnapshot?.file_path
@@ -136,7 +146,7 @@ const isNightLowLight = computed(
     () =>
         !isLedDaytime.value &&
         store.sensors.light_level !== null &&
-        store.sensors.light_level < 200,
+        store.sensors.light_level < store.thresholds.light_min,
 );
 
 const effectiveLightStatus = computed((): 'normal' | 'warning' | 'critical' => {
@@ -150,7 +160,7 @@ const effectiveLightStatus = computed((): 'normal' | 'warning' | 'critical' => {
 const isHumiditySettling = computed(() => {
     if (
         store.sensors.humidity === null ||
-        store.sensors.humidity <= 95 ||
+        store.sensors.humidity <= store.thresholds.humidity_high ||
         store.actuators.humidifier === 'on' ||
         !props.lastHumidifierOffAt
     ) {
@@ -521,7 +531,9 @@ function formatDuration(totalSeconds: number): string {
                         class="relative z-10 mt-4 flex items-center justify-between text-sm"
                     >
                         <span class="font-medium text-muted-foreground"
-                            >Target: 26–32°C</span
+                            >Target: {{ store.thresholds.temp_min }}–{{
+                                store.thresholds.temp_max
+                            }}°C</span
                         >
                         <span
                             v-if="!hasActiveCycle"
@@ -595,7 +607,9 @@ function formatDuration(totalSeconds: number): string {
                         class="relative z-10 mt-4 flex items-center justify-between text-sm"
                     >
                         <span class="font-medium text-muted-foreground"
-                            >Target: 75–95%</span
+                            >Target: {{ store.thresholds.humidity_low }}–{{
+                                store.thresholds.humidity_high
+                            }}%</span
                         >
                         <span
                             v-if="!hasActiveCycle"
@@ -674,7 +688,9 @@ function formatDuration(totalSeconds: number): string {
                         class="relative z-10 mt-4 flex items-center justify-between text-sm"
                     >
                         <span class="font-medium text-muted-foreground"
-                            >Target: &lt; 1,000 ppm</span
+                            >Target: &lt;
+                            {{ store.thresholds.co2_max.toLocaleString() }}
+                            ppm</span
                         >
                         <span
                             v-if="!hasActiveCycle"
@@ -748,7 +764,10 @@ function formatDuration(totalSeconds: number): string {
                         class="relative z-10 mt-4 flex items-center justify-between text-sm"
                     >
                         <span class="font-medium text-muted-foreground"
-                            >Target: 200–800 lux</span
+                            >Target: {{ store.thresholds.light_min }}–{{
+                                store.thresholds.light_max
+                            }}
+                            lux</span
                         >
                         <span
                             v-if="!hasActiveCycle"
@@ -829,7 +848,7 @@ function formatDuration(totalSeconds: number): string {
                         class="relative z-10 mt-4 flex items-center justify-between text-sm"
                     >
                         <span class="font-medium text-muted-foreground"
-                            >Target: ≥ 60%</span
+                            >Target: ≥ {{ store.thresholds.soil_warning }}%</span
                         >
                         <span
                             v-if="!hasActiveCycle"

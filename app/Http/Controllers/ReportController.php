@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\GrowingCycle;
 use App\Models\SensorReading;
+use App\Services\ThresholdService;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\Response as HttpResponse;
 use Inertia\Inertia;
@@ -35,7 +36,8 @@ class ReportController extends Controller
             ->orderBy('date')
             ->get();
 
-        $breachSummary = $cycle->breachSummary();
+        $thresholds = app(ThresholdService::class)->thresholds();
+        $breachSummary = $cycle->breachSummary($thresholds);
 
         $measurements = $cycle->measurements()
             ->with('user:id,name')
@@ -50,6 +52,7 @@ class ReportController extends Controller
             'breachSummary',
             'measurements',
             'dayCount',
+            'thresholds',
         ))->setPaper('a4', 'portrait');
 
         $filename = 'cycle-report-'.str($cycle->name)->slug().'-'.now()->format('Ymd').'.pdf';

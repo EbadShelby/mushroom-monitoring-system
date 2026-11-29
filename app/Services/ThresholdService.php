@@ -14,7 +14,7 @@ class ThresholdService
     public const BOOST_UNTIL_KEY = 'humidifier:boost_until';
 
     private const DEFAULTS = [
-        'temp_min' => 26.0,      // ideal 26–32°C
+        'temp_min' => 24.0,      // ideal 24–32°C
         'temp_max' => 32.0,
         'humidity_low' => 75.0,  // humidifier ON below 75%
         'humidity_high' => 95.0, // humidifier OFF at 95%
