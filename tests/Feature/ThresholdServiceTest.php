@@ -87,6 +87,9 @@ test('high temperature and CO2 only raise alerts without actuator commands', fun
         'status' => 'active',
     ]);
 
+    SensorReading::create(['co2_raw' => 1200, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['co2_raw' => 1250, 'recorded_at' => now()->subSeconds(10)]);
+
     $result = $service->evaluate([
         'humidity' => 90.0,
         'co2_raw' => 1300,
@@ -387,6 +390,112 @@ test('sensor-data endpoint debounces transient soil drops and alerts on third co
 
     // 3rd consecutive critical reading -> fires 1 SMS alert
     $this->postJson('/api/sensor-data', [...$basePayload, 'soil_moisture' => 32, 'soil_status' => 'critical'], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 1);
+});
+
+test('co2 alert is suppressed on transient single-reading spikes', function () {
+    $now = now();
+
+    SensorReading::create(['co2_raw' => 520, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['co2_raw' => 540, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['co2_raw' => 3100]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('co2');
+});
+
+test('co2 alert is still suppressed after only two consecutive high readings', function () {
+    $now = now();
+
+    SensorReading::create(['co2_raw' => 520, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['co2_raw' => 3100, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['co2_raw' => 3100]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('co2');
+});
+
+test('co2 alert fires after three consecutive high readings', function () {
+    $now = now();
+
+    SensorReading::create(['co2_raw' => 1150, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['co2_raw' => 1220, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['co2_raw' => 1300]);
+
+    $co2Alert = collect($result['alerts'])->firstWhere('sensor', 'co2');
+    expect($co2Alert)->not->toBeNull()
+        ->and($co2Alert['threshold'])->toBe('above 1000 ppm')
+        ->and($co2Alert['value'])->toBe(1300);
+});
+
+test('stale high co2 readings older than five minutes do not trigger a debounced alert', function () {
+    $now = now();
+
+    SensorReading::create(['co2_raw' => 3000, 'recorded_at' => $now->copy()->subMinutes(10)]);
+    SensorReading::create(['co2_raw' => 3000, 'recorded_at' => $now->copy()->subMinutes(6)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['co2_raw' => 3100]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('co2');
+});
+
+test('sensor-data endpoint debounces transient co2 spikes and alerts on third consecutive high reading', function () {
+    config(['services.device.token' => 'secret-device-token']);
+
+    GrowingCycle::create([
+        'name' => 'CO2 Debounce Cycle',
+        'mushroom_variety' => 'Gray Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->times(4);
+    $firebase->shouldReceive('getActuators')->times(4)->andReturn(['humidifier' => 'off']);
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldReceive('sendAlert')
+        ->once()
+        ->with(Mockery::on(fn (array $payload): bool => $payload['sensor'] === 'co2' && $payload['value'] === 1350));
+    $this->app->instance(SmsService::class, $sms);
+
+    $headers = ['X-Device-Token' => 'secret-device-token'];
+    $basePayload = [
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'light_level' => 300.0,
+        'soil_moisture' => 70,
+        'soil_status' => 'moist',
+    ];
+
+    // 1st high spike -> no alert
+    $this->postJson('/api/sensor-data', [...$basePayload, 'co2_raw' => 3100], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0);
+
+    // Recovers to normal -> resets streak
+    $this->postJson('/api/sensor-data', [...$basePayload, 'co2_raw' => 550], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0);
+
+    // 1st sustained high reading after recovery -> no alert
+    $this->postJson('/api/sensor-data', [...$basePayload, 'co2_raw' => 1200], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0);
+
+    // Seed 2nd consecutive high reading so the next POST is the 3rd consecutive high reading
+    SensorReading::create(['co2_raw' => 1280, 'recorded_at' => now()]);
+
+    // 3rd consecutive high reading -> fires 1 SMS alert
+    $this->postJson('/api/sensor-data', [...$basePayload, 'co2_raw' => 1350], $headers)
         ->assertCreated()
         ->assertJsonPath('alerts_triggered', 1);
 });

@@ -33,6 +33,31 @@ const char* deviceToken = "CHANGE_ME_LONG_RANDOM_TOKEN";   // must match DEVICE_
 #define SOIL_DRY            60
 #define SOIL_CRITICAL       40
 #define MQ135_CLEAN_AIR_RAW 835   // Fresh-air ADC baseline (~400 ppm)
+#define ADC_MEDIAN_SAMPLES  15    // Multi-sample median filter to reject WiFi/relay EMI spikes
+#define ADC_SAMPLE_DELAY_MS 10
+
+int readAnalogMedian(uint8_t pin) {
+  int samples[ADC_MEDIAN_SAMPLES];
+  for (int i = 0; i < ADC_MEDIAN_SAMPLES; i++) {
+    samples[i] = analogRead(pin);
+    if (i < ADC_MEDIAN_SAMPLES - 1) {
+      delay(ADC_SAMPLE_DELAY_MS);
+    }
+  }
+
+  // Insertion sort for small fixed sample buffer
+  for (int i = 1; i < ADC_MEDIAN_SAMPLES; i++) {
+    int key = samples[i];
+    int j = i - 1;
+    while (j >= 0 && samples[j] > key) {
+      samples[j + 1] = samples[j];
+      j--;
+    }
+    samples[j + 1] = key;
+  }
+
+  return samples[ADC_MEDIAN_SAMPLES / 2];
+}
 
 int readCo2Ppm(int raw) {
   int clamped = constrain(raw, 1, 4094);
@@ -117,9 +142,10 @@ void loop() {
 
   float lux = lightMeter.readLightLevel();
 
-  int co2Raw = readCo2Ppm(analogRead(MQ135_PIN));
+  int mq135Raw = readAnalogMedian(MQ135_PIN);
+  int co2Raw   = readCo2Ppm(mq135Raw);
 
-  int soilRaw      = analogRead(SOIL_PIN);
+  int soilRaw      = readAnalogMedian(SOIL_PIN);
   int soilMoisture = map(soilRaw, DRY_VALUE, WET_VALUE, 0, 100);
   soilMoisture     = constrain(soilMoisture, 0, 100);
 
@@ -164,7 +190,7 @@ void loop() {
   }
 
   Serial.printf("☀️  Light       : %.1f lux (%s)\n", lux, lightCondition.c_str());
-  Serial.printf("💨 CO2 Raw     : %d (%s)\n", co2Raw, airQuality.c_str());
+  Serial.printf("💨 CO2         : %d ppm | Raw: %d (%s)\n", co2Raw, mq135Raw, airQuality.c_str());
   Serial.printf("🌱 Soil        : %d%% | Raw: %d | Status: %s\n",
                 soilMoisture, soilRaw, soilStatus.c_str());
 

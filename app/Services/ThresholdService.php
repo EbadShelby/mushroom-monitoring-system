@@ -68,6 +68,18 @@ class ThresholdService
      */
     private const SOIL_DEBOUNCE_WINDOW_MINUTES = 5;
 
+    /**
+     * Consecutive recent CO2 readings required above co2_max before raising
+     * a CO2 alert, filtering out transient ADC/relay noise spikes.
+     */
+    private const CO2_ALERT_CONSECUTIVE_READINGS = 3;
+
+    /**
+     * Maximum age (in minutes) of prior readings counted as consecutive for CO2
+     * alert debouncing, so stale readings from before an outage are ignored.
+     */
+    private const CO2_DEBOUNCE_WINDOW_MINUTES = 5;
+
     /** @var array<string, mixed> */
     private array $thresholds;
 
@@ -279,12 +291,16 @@ class ThresholdService
             $co2 = (int) $reading['co2_raw'];
 
             if ($co2 > $t['co2_max']) {
-                $alerts[] = $this->alert(
-                    sensor: 'co2',
-                    value: $co2,
-                    threshold: "above {$t['co2_max']} ppm",
-                    message: "[MushroomIoT] CO2 HIGH: {$co2} ppm (max: {$t['co2_max']} ppm). Fresh air exchange recommended.",
-                );
+                $recentCo2Readings = $this->recentCo2Readings($co2, $currentReadingId);
+
+                if ($this->isSustainedCo2Above($recentCo2Readings, (float) $t['co2_max'])) {
+                    $alerts[] = $this->alert(
+                        sensor: 'co2',
+                        value: $co2,
+                        threshold: "above {$t['co2_max']} ppm",
+                        message: "[MushroomIoT] CO2 HIGH: {$co2} ppm (max: {$t['co2_max']} ppm). Fresh air exchange recommended.",
+                    );
+                }
             }
         }
 
@@ -471,6 +487,48 @@ class ThresholdService
 
         foreach ($readings as $value) {
             if ($value >= $threshold) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Return the current CO2 reading followed by the most recent prior
+     * non-null readings within the debounce window.
+     *
+     * @return list<int>
+     */
+    private function recentCo2Readings(int $currentCo2, ?int $currentReadingId): array
+    {
+        $priorNeeded = self::CO2_ALERT_CONSECUTIVE_READINGS - 1;
+
+        $prior = SensorReading::query()
+            ->whereNotNull('co2_raw')
+            ->where('recorded_at', '>=', now()->subMinutes(self::CO2_DEBOUNCE_WINDOW_MINUTES))
+            ->when($currentReadingId !== null, fn ($query) => $query->where('id', '<', $currentReadingId))
+            ->orderByDesc('recorded_at')
+            ->orderByDesc('id')
+            ->limit($priorNeeded)
+            ->pluck('co2_raw')
+            ->map(static fn ($value): int => (int) $value)
+            ->all();
+
+        return [$currentCo2, ...array_values($prior)];
+    }
+
+    /**
+     * @param  list<int>  $readings
+     */
+    private function isSustainedCo2Above(array $readings, float $threshold): bool
+    {
+        if (count($readings) < self::CO2_ALERT_CONSECUTIVE_READINGS) {
+            return false;
+        }
+
+        foreach ($readings as $value) {
+            if ($value <= $threshold) {
                 return false;
             }
         }
