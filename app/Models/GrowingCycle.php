@@ -84,7 +84,9 @@ class GrowingCycle extends Model
      * Count out-of-range threshold breaches per sensor using a rolling 15-minute
      * cooldown (matching the SMS alert cooldown). High-humidity spikes above the
      * upper target within 3 minutes after the humidifier shuts off are ignored
-     * while mist settles.
+     * while mist settles, and analog sensors (CO2, soil moisture) require the
+     * same consecutive-reading streak as ThresholdService so transient ADC
+     * glitches are not counted as real breaches.
      *
      * @param  array<string, mixed>|null  $thresholds
      * @return array{temperature: int, humidity: int, co2: int, soil_moisture: int, total_readings: int}
@@ -129,19 +131,27 @@ class GrowingCycle extends Model
         return [
             'temperature' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->temperature !== null && ($r->temperature < $tempMin || $r->temperature > $tempMax),
+                static fn (SensorReading $r): bool => $r->temperature !== null,
+                static fn (SensorReading $r): bool => $r->temperature < $tempMin || $r->temperature > $tempMax,
             ),
             'humidity' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->humidity !== null && ($r->humidity < $humLow || ($r->humidity > $humHigh && ! $isPostOffSettling($r))),
+                static fn (SensorReading $r): bool => $r->humidity !== null,
+                static fn (SensorReading $r): bool => $r->humidity < $humLow || ($r->humidity > $humHigh && ! $isPostOffSettling($r)),
             ),
             'co2' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->co2_raw !== null && $r->co2_raw > $co2Max,
+                static fn (SensorReading $r): bool => $r->co2_raw !== null,
+                static fn (SensorReading $r): bool => $r->co2_raw > $co2Max,
+                requiredConsecutive: ThresholdService::CO2_ALERT_CONSECUTIVE_READINGS,
+                debounceWindowSeconds: ThresholdService::CO2_DEBOUNCE_WINDOW_MINUTES * 60,
             ),
             'soil_moisture' => $this->countBreachesWithCooldown(
                 $readings,
-                static fn (SensorReading $r): bool => $r->soil_moisture !== null && $r->soil_moisture < $soilWarning,
+                static fn (SensorReading $r): bool => $r->soil_moisture !== null,
+                static fn (SensorReading $r): bool => $r->soil_moisture < $soilWarning,
+                requiredConsecutive: ThresholdService::SOIL_ALERT_CONSECUTIVE_READINGS,
+                debounceWindowSeconds: ThresholdService::SOIL_DEBOUNCE_WINDOW_MINUTES * 60,
             ),
             'total_readings' => $readings->count(),
         ];
@@ -150,23 +160,52 @@ class GrowingCycle extends Model
     /**
      * Count chronologically ordered breaches with a rolling cooldown window.
      *
+     * When $requiredConsecutive > 1, a breach is only counted once that many
+     * consecutive non-null readings within $debounceWindowSeconds remain out
+     * of range, filtering out single-sample ADC spikes.
+     *
      * @param  Collection<int, SensorReading>  $readings
+     * @param  callable(SensorReading): bool  $hasValue
      * @param  callable(SensorReading): bool  $isBreach
      */
     private function countBreachesWithCooldown(
         Collection $readings,
+        callable $hasValue,
         callable $isBreach,
         int $cooldownSeconds = 900,
+        int $requiredConsecutive = 1,
+        int $debounceWindowSeconds = 300,
     ): int {
         $count = 0;
         $lastCountedTs = null;
+        /** @var list<int> $streakTimestamps */
+        $streakTimestamps = [];
 
         foreach ($readings as $reading) {
+            if (! $hasValue($reading)) {
+                continue;
+            }
+
             if (! $isBreach($reading)) {
+                $streakTimestamps = [];
+
                 continue;
             }
 
             $ts = Carbon::parse($reading->recorded_at)->getTimestamp();
+            $streakTimestamps[] = $ts;
+
+            if ($requiredConsecutive > 1) {
+                $windowStart = $ts - $debounceWindowSeconds;
+                $streakTimestamps = array_values(array_filter(
+                    $streakTimestamps,
+                    static fn (int $priorTs): bool => $priorTs >= $windowStart,
+                ));
+
+                if (count($streakTimestamps) < $requiredConsecutive) {
+                    continue;
+                }
+            }
 
             if ($lastCountedTs === null || ($ts - $lastCountedTs) >= $cooldownSeconds) {
                 $count++;

@@ -60,25 +60,25 @@ class ThresholdService
      * Consecutive recent soil moisture readings required below a threshold before
      * raising a soil alert, filtering out transient ADC/wiring glitches to 0%.
      */
-    private const SOIL_ALERT_CONSECUTIVE_READINGS = 3;
+    public const SOIL_ALERT_CONSECUTIVE_READINGS = 3;
 
     /**
      * Maximum age (in minutes) of prior readings counted as consecutive for soil
      * alert debouncing, so stale readings from before an outage are ignored.
      */
-    private const SOIL_DEBOUNCE_WINDOW_MINUTES = 5;
+    public const SOIL_DEBOUNCE_WINDOW_MINUTES = 5;
 
     /**
      * Consecutive recent CO2 readings required above co2_max before raising
      * a CO2 alert, filtering out transient ADC/relay noise spikes.
      */
-    private const CO2_ALERT_CONSECUTIVE_READINGS = 3;
+    public const CO2_ALERT_CONSECUTIVE_READINGS = 3;
 
     /**
      * Maximum age (in minutes) of prior readings counted as consecutive for CO2
      * alert debouncing, so stale readings from before an outage are ignored.
      */
-    private const CO2_DEBOUNCE_WINDOW_MINUTES = 5;
+    public const CO2_DEBOUNCE_WINDOW_MINUTES = 5;
 
     /** @var array<string, mixed> */
     private array $thresholds;

@@ -302,24 +302,27 @@ test('breach summary counts at most one breach per rolling 15-minute cooldown pe
         ]);
     }
 
-    // Still out of range at 00:15 (15 mins after 00:00) -> counts as breach #2 (+1 soil breach)
-    SensorReading::create([
-        'growing_cycle_id' => $cycle->id,
-        'temperature' => 28.0,
-        'humidity' => 68.0,
-        'co2_raw' => 600,
-        'light_level' => 300,
-        'soil_moisture' => 55,
-        'soil_status' => 'dry',
-        'recorded_at' => $base->copy()->addMinutes(15),
-    ]);
+    // Still out of range at 00:15 (15 mins after 00:00) -> counts as breach #2
+    // (+1 sustained soil breach across 3 consecutive dry readings)
+    foreach ([0, 10, 20] as $sec) {
+        SensorReading::create([
+            'growing_cycle_id' => $cycle->id,
+            'temperature' => 28.0,
+            'humidity' => 68.0,
+            'co2_raw' => 600,
+            'light_level' => 300,
+            'soil_moisture' => 55,
+            'soil_status' => 'dry',
+            'recorded_at' => $base->copy()->addMinutes(15)->addSeconds($sec),
+        ]);
+    }
 
     $summary = $cycle->breachSummary();
 
     expect($summary['humidity'])->toBe(2)
         ->and($summary['soil_moisture'])->toBe(1)
         ->and($summary['temperature'])->toBe(0)
-        ->and($summary['total_readings'])->toBe(4);
+        ->and($summary['total_readings'])->toBe(6);
 });
 
 test('breach summary ignores high humidity within 3 minutes after humidifier shuts off', function () {
@@ -519,16 +522,20 @@ test('breach summary and dashboard respect custom environmental thresholds saved
         'status' => 'active',
     ]);
 
-    SensorReading::create([
-        'growing_cycle_id' => $cycle->id,
-        'temperature' => 25.5, // normal under 24-32 default, breach under custom 27-31
-        'humidity' => 84.0,
-        'co2_raw' => 950,      // normal under 1000 default, breach under custom 900
-        'light_level' => 300,
-        'soil_moisture' => 65,
-        'soil_status' => 'moist',
-        'recorded_at' => now(),
-    ]);
+    $now = now();
+
+    foreach ([20, 10, 0] as $secondsAgo) {
+        SensorReading::create([
+            'growing_cycle_id' => $cycle->id,
+            'temperature' => 25.5, // normal under 24-32 default, breach under custom 27-31
+            'humidity' => 84.0,
+            'co2_raw' => 950,      // normal under 1000 default, breach under custom 900
+            'light_level' => 300,
+            'soil_moisture' => 65,
+            'soil_status' => 'moist',
+            'recorded_at' => $now->copy()->subSeconds($secondsAgo),
+        ]);
+    }
 
     $summary = $cycle->breachSummary();
 
@@ -543,4 +550,106 @@ test('breach summary and dashboard respect custom environmental thresholds saved
             ->where('thresholds.temp_min', 27)
             ->where('thresholds.temp_max', 31)
             ->where('thresholds.co2_max', 900));
+});
+
+test('breach summary ignores transient CO2 and soil spikes and only counts sustained breaches', function () {
+    $cycle = GrowingCycle::create([
+        'name' => 'Spike Filtering Cycle',
+        'mushroom_variety' => 'Gray Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    $base = now()->startOfMinute();
+
+    // Transient 1-reading 3k CO2 spike and 0% soil glitch -> ignored
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 3100,
+        'soil_moisture' => 0,
+        'recorded_at' => $base->copy()->addSeconds(0),
+    ]);
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 540,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addSeconds(10),
+    ]);
+
+    // 2 consecutive CO2 spikes followed by recovery -> still ignored
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 3050,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addSeconds(20),
+    ]);
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 3020,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addSeconds(30),
+    ]);
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 560,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addSeconds(40),
+    ]);
+
+    // Stale high CO2 readings separated by >5 minutes -> not consecutive
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 1400,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addMinutes(2),
+    ]);
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 1400,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addMinutes(8),
+    ]);
+    SensorReading::create([
+        'growing_cycle_id' => $cycle->id,
+        'temperature' => 28.0,
+        'humidity' => 85.0,
+        'co2_raw' => 1400,
+        'soil_moisture' => 68,
+        'recorded_at' => $base->copy()->addMinutes(14),
+    ]);
+
+    expect($cycle->breachSummary()['co2'])->toBe(0)
+        ->and($cycle->breachSummary()['soil_moisture'])->toBe(0);
+
+    // Sustained 3+ consecutive high CO2 and low soil readings within 5 minutes -> 1 breach each
+    foreach ([0, 10, 20, 30] as $sec) {
+        SensorReading::create([
+            'growing_cycle_id' => $cycle->id,
+            'temperature' => 28.0,
+            'humidity' => 85.0,
+            'co2_raw' => 1350,
+            'soil_moisture' => 52,
+            'recorded_at' => $base->copy()->addMinutes(20)->addSeconds($sec),
+        ]);
+    }
+
+    $summary = $cycle->breachSummary();
+
+    expect($summary['co2'])->toBe(1)
+        ->and($summary['soil_moisture'])->toBe(1);
 });

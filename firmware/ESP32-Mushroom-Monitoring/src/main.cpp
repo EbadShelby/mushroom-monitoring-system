@@ -1,4 +1,5 @@
 #include <Arduino.h>
+#include <esp_system.h>
 #include <math.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -74,10 +75,28 @@ BH1750 lightMeter;
 
 // ─── Timing & Recovery ──────────────────────────────
 unsigned long lastSend = 0;
-const unsigned long SEND_INTERVAL   = 10000; // 10 seconds
-const unsigned long WIFI_TIMEOUT_MS = 20000; // restart if WiFi fails to connect on boot
-const int MAX_CONSECUTIVE_FAILURES  = 10;    // auto-restart after ~2 mins of failures
+const unsigned long SEND_INTERVAL        = 10000; // 10 seconds
+const unsigned long WIFI_TIMEOUT_MS      = 20000; // restart if WiFi fails to connect on boot
+const unsigned long DHT_CACHE_MAX_AGE_MS = 30000; // tolerate transient DHT22 NaN reads up to 30s
+const int MAX_CONSECUTIVE_FAILURES       = 10;    // auto-restart after ~2 mins of failures
 int consecutiveFailures = 0;
+
+float lastValidTemp          = NAN;
+float lastValidHum           = NAN;
+unsigned long lastValidDhtMs = 0;
+
+const char* resetReasonName(esp_reset_reason_t reason) {
+  switch (reason) {
+    case ESP_RST_POWERON:  return "POWERON";
+    case ESP_RST_SW:       return "SW_RESTART";
+    case ESP_RST_PANIC:    return "PANIC";
+    case ESP_RST_INT_WDT:  return "INT_WDT";
+    case ESP_RST_TASK_WDT: return "TASK_WDT";
+    case ESP_RST_WDT:      return "WDT";
+    case ESP_RST_BROWNOUT: return "BROWNOUT";
+    default:               return "OTHER";
+  }
+}
 
 bool sendSensorData(float temp, float hum, int co2,
                     float light, int soil, String soilStatus);
@@ -85,9 +104,11 @@ void pollActuatorCommands();
 
 void setup() {
   Serial.begin(115200);
+  esp_reset_reason_t resetReason = esp_reset_reason();
   Serial.println("=== IoT Mushroom Monitoring System ===");
   Serial.println("Gray Oyster Mushroom — Pleurotus ostreatus");
   Serial.println("Relay: N3=Humidifier | N2=LED");
+  Serial.printf("ℹ️  Reset reason: %s (%d)\n", resetReasonName(resetReason), (int)resetReason);
 
   pinMode(RELAY_HUMIDIFIER, OUTPUT); digitalWrite(RELAY_HUMIDIFIER, HIGH);
   pinMode(RELAY_LED,        OUTPUT); digitalWrite(RELAY_LED,        HIGH);
@@ -106,12 +127,16 @@ void setup() {
   Serial.println("✅ MQ-135 ready");
   Serial.println("✅ Soil sensor ready");
 
-  Serial.println("⏳ Warming up MQ-135 (30 seconds)...");
-  for (int i = 30; i > 0; i--) {
-    Serial.printf("   %d seconds remaining...\n", i);
-    delay(1000);
+  if (resetReason == ESP_RST_POWERON) {
+    Serial.println("⏳ Warming up MQ-135 (30 seconds)...");
+    for (int i = 30; i > 0; i--) {
+      Serial.printf("   %d seconds remaining...\n", i);
+      delay(1000);
+    }
+    Serial.println("✅ MQ-135 warmup complete");
+  } else {
+    Serial.println("⚡ Warm restart — skipping 30s MQ-135 warmup");
   }
-  Serial.println("✅ MQ-135 warmup complete");
 
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
@@ -133,7 +158,9 @@ void setup() {
   Serial.println("\n✅ WiFi connected!");
   Serial.println("📍 IP: " + WiFi.localIP().toString());
   Serial.println("======================================");
-  Serial.print("   WiFi IP: ");
+
+  // Restore relay states immediately on boot before the first sensor POST
+  pollActuatorCommands();
 }
 
 void loop() {
@@ -183,6 +210,9 @@ void loop() {
   Serial.println("========================================");
 
   if (!isnan(temperature) && !isnan(humidity)) {
+    lastValidTemp  = temperature;
+    lastValidHum   = humidity;
+    lastValidDhtMs = millis();
     Serial.printf("🌡️  Temperature : %.1f °C\n", temperature);
     Serial.printf("💧 Humidity    : %.1f %% \n", humidity);
   } else {
@@ -205,12 +235,24 @@ void loop() {
   if (now - lastSend >= SEND_INTERVAL) {
     lastSend = now;
 
+    bool hasFreshDht  = !isnan(temperature) && !isnan(humidity);
+    bool hasCachedDht = !hasFreshDht && !isnan(lastValidTemp) && !isnan(lastValidHum) &&
+                        (now - lastValidDhtMs <= DHT_CACHE_MAX_AGE_MS);
+
     if (WiFi.status() != WL_CONNECTED) {
       Serial.println("⚠️  WiFi disconnected — attempting reconnect...");
       WiFi.reconnect();
       consecutiveFailures++;
-    } else if (!isnan(temperature) && !isnan(humidity)) {
-      bool ok = sendSensorData(temperature, humidity, co2Raw,
+    } else if (hasFreshDht || hasCachedDht) {
+      float sendTemp = hasFreshDht ? temperature : lastValidTemp;
+      float sendHum  = hasFreshDht ? humidity    : lastValidHum;
+
+      if (hasCachedDht) {
+        Serial.printf("ℹ️  Using cached DHT22 reading (%lus old)\n",
+                      (now - lastValidDhtMs) / 1000);
+      }
+
+      bool ok = sendSensorData(sendTemp, sendHum, co2Raw,
                                lux, soilMoisture, soilStatus);
       if (ok) {
         consecutiveFailures = 0;
@@ -220,8 +262,9 @@ void loop() {
       delay(1000);
       pollActuatorCommands();
     } else {
-      Serial.println("⚠️  Skipping send — bad DHT22 reading");
+      Serial.println("⚠️  Skipping send — DHT22 unresponsive for >30s");
       consecutiveFailures++;
+      pollActuatorCommands();
     }
 
     if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
