@@ -13,8 +13,8 @@ test('admin can access settings page', function () {
     $response->assertStatus(200);
     $response->assertInertia(fn ($page) => $page
         ->component('SystemSettings')
-        ->where('thresholdDefaults.threshold_temp_min', 24)
-        ->where('thresholdDefaults.threshold_temp_max', 32)
+        ->where('thresholdDefaults.threshold_temp_min', 22)
+        ->where('thresholdDefaults.threshold_temp_max', 30)
         ->where('thresholdDefaults.threshold_humidity_low', 75)
         ->where('thresholdDefaults.threshold_humidity_high', 95)
         ->where('thresholdDefaults.threshold_co2_max', 1000)
@@ -84,7 +84,7 @@ test('clearing a saved threshold resets it back to the default', function () {
 
     $this->actingAs($admin)
         ->get('/dashboard')
-        ->assertInertia(fn ($page) => $page->where('thresholds.temp_min', 24));
+        ->assertInertia(fn ($page) => $page->where('thresholds.temp_min', 22));
 });
 
 test('non-admin user gets forbidden on settings page', function () {

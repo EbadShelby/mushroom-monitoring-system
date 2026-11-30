@@ -18,8 +18,8 @@ export interface SensorThresholds {
 }
 
 const DEFAULT_THRESHOLDS: SensorThresholds = {
-    temp_min: 24,
-    temp_max: 32,
+    temp_min: 22,
+    temp_max: 30,
     humidity_low: 75,
     humidity_high: 95,
     co2_max: 1000,

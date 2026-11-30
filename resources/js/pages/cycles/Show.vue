@@ -165,7 +165,7 @@ const breachCards = computed(() => {
         {
             label: 'Temperature',
             value: props.breachSummary?.temperature ?? 0,
-            range: `${t?.temp_min ?? 24}–${t?.temp_max ?? 32}°C`,
+            range: `${t?.temp_min ?? 22}–${t?.temp_max ?? 30}°C`,
             icon: Thermometer,
             color: 'text-orange-400',
             bg: 'bg-orange-500/10',

@@ -15,8 +15,8 @@ test('actuator page shows configured environmental thresholds', function () {
     $this->actingAs(User::factory()->create(['role' => 'admin']))
         ->get('/actuators')
         ->assertInertia(fn ($page) => $page
-            ->where('thresholds.temp_min', 24)
-            ->where('thresholds.temp_max', 32)
+            ->where('thresholds.temp_min', 22)
+            ->where('thresholds.temp_max', 30)
             ->where('thresholds.humidity_low', 75)
             ->where('thresholds.humidity_high', 95)
             ->where('thresholds.humidifier_on_at', 78)
