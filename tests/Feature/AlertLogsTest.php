@@ -2,6 +2,7 @@
 
 use App\Models\AlertLog;
 use App\Models\GrowingCycle;
+use App\Models\SensorReading;
 use App\Models\User;
 use App\Services\FirebaseService;
 use App\Services\SmsService;
@@ -76,6 +77,9 @@ test('sensor data sends environmental SMS alerts when an active cycle exists', f
     $firebase->shouldReceive('getActuators')->andReturn(['humidifier' => 'off', 'led' => 'off']);
     $firebase->shouldReceive('setActuator')->zeroOrMoreTimes();
     $this->app->instance(FirebaseService::class, $firebase);
+
+    SensorReading::create(['growing_cycle_id' => $cycle->id, 'temperature' => 38.0, 'humidity' => 85.0, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['growing_cycle_id' => $cycle->id, 'temperature' => 38.0, 'humidity' => 85.0, 'recorded_at' => now()->subSeconds(10)]);
 
     $this->postJson('/api/sensor-data', [
         'temperature' => 38.0,

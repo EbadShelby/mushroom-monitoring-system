@@ -31,6 +31,9 @@ test('low humidity turns on humidifier when rested', function () {
         'status' => 'active',
     ]);
 
+    SensorReading::create(['humidity' => 71.0, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['humidity' => 70.5, 'recorded_at' => now()->subSeconds(10)]);
+
     $result = $service->evaluate([
         'humidity' => 70.0, // below 75% min
         'co2_raw' => 1200,   // above 1000 ppm, but below 2000 ppm emergency
@@ -87,8 +90,8 @@ test('high temperature and CO2 only raise alerts without actuator commands', fun
         'status' => 'active',
     ]);
 
-    SensorReading::create(['co2_raw' => 1200, 'recorded_at' => now()->subSeconds(20)]);
-    SensorReading::create(['co2_raw' => 1250, 'recorded_at' => now()->subSeconds(10)]);
+    SensorReading::create(['co2_raw' => 1200, 'temperature' => 33.5, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['co2_raw' => 1250, 'temperature' => 33.8, 'recorded_at' => now()->subSeconds(10)]);
 
     $result = $service->evaluate([
         'humidity' => 90.0,
@@ -124,6 +127,9 @@ test('humidifier stall alert fires when humidity stays low after 5 minutes of mi
         'status' => 'active',
     ]);
 
+    SensorReading::create(['humidity' => 71.0, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['humidity' => 70.5, 'recorded_at' => now()->subSeconds(10)]);
+
     $result = $service->evaluate(['humidity' => 70.0, 'temperature' => 30.0], $cycle);
 
     expect($result['commands']['humidifier'])->toBeNull();
@@ -158,6 +164,9 @@ test('humidifier uses an inner control band so humidity stays in range', functio
         'start_date' => now()->toDateString(),
         'status' => 'active',
     ]);
+
+    SensorReading::create(['humidity' => $humidity, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['humidity' => $humidity, 'recorded_at' => now()->subSeconds(10)]);
 
     $result = $service->evaluate(['humidity' => $humidity], $cycle);
 
@@ -249,6 +258,9 @@ test('low light does not trigger alert during LED nighttime schedule', function 
 
 test('high light still triggers alert during LED nighttime schedule', function () {
     $this->travelTo(now()->setTime(20, 0));
+
+    SensorReading::create(['light_level' => 1150, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 1180, 'recorded_at' => now()->subSeconds(10)]);
 
     $service = thresholdServiceWithActuators(['humidifier' => 'off']);
     $result = $service->evaluate(['light_level' => 1200]);
@@ -498,4 +510,162 @@ test('sensor-data endpoint debounces transient co2 spikes and alerts on third co
     $this->postJson('/api/sensor-data', [...$basePayload, 'co2_raw' => 1350], $headers)
         ->assertCreated()
         ->assertJsonPath('alerts_triggered', 1);
+});
+
+test('temperature alert is suppressed on transient single-reading DHT22 drops', function () {
+    $now = now();
+
+    SensorReading::create(['temperature' => 29.0, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['temperature' => 29.0, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['temperature' => 14.5]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('temperature');
+});
+
+test('temperature alert is still suppressed after only two consecutive low readings', function () {
+    $now = now();
+
+    SensorReading::create(['temperature' => 29.0, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['temperature' => 14.5, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['temperature' => 14.5]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('temperature');
+});
+
+test('temperature alert fires after three consecutive low or high readings', function () {
+    $now = now();
+
+    SensorReading::create(['temperature' => 20.5, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['temperature' => 20.0, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $lowResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['temperature' => 19.5]);
+    $lowAlert = collect($lowResult['alerts'])->firstWhere('sensor', 'temperature');
+
+    expect($lowAlert)->not->toBeNull()
+        ->and($lowAlert['threshold'])->toBe('below 22°C')
+        ->and($lowAlert['value'])->toBe(19.5);
+
+    SensorReading::query()->delete();
+    SensorReading::create(['temperature' => 31.5, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['temperature' => 32.0, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $highResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['temperature' => 32.5]);
+    $highAlert = collect($highResult['alerts'])->firstWhere('sensor', 'temperature');
+
+    expect($highAlert)->not->toBeNull()
+        ->and($highAlert['threshold'])->toBe('above 30°C')
+        ->and($highAlert['value'])->toBe(32.5);
+});
+
+test('stale out-of-range temperature readings older than five minutes do not trigger a debounced alert', function () {
+    $now = now();
+
+    SensorReading::create(['temperature' => 14.5, 'recorded_at' => $now->copy()->subMinutes(10)]);
+    SensorReading::create(['temperature' => 14.5, 'recorded_at' => $now->copy()->subMinutes(6)]);
+
+    $service = thresholdServiceWithActuators(['humidifier' => 'off']);
+    $result = $service->evaluate(['temperature' => 14.5]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('temperature');
+});
+
+test('transient humidity drop suppresses humidifier activation, low alert, and stall alert', function () {
+    $now = now();
+
+    SensorReading::create(['humidity' => 84.0, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['humidity' => 83.5, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $offResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['humidity' => 36.7]);
+
+    expect($offResult['commands']['humidifier'])->toBeNull()
+        ->and(collect($offResult['alerts'])->pluck('sensor'))->not->toContain('humidity');
+
+    ActuatorLog::create([
+        'actuator' => 'humidifier',
+        'action' => 'on',
+        'trigger' => 'automatic',
+        'triggered_by' => 'system',
+        'triggered_at' => $now->copy()->subMinutes(6),
+    ]);
+
+    $stallResult = thresholdServiceWithActuators(['humidifier' => 'on'])->evaluate(['humidity' => 36.7]);
+
+    expect(collect($stallResult['alerts'])->pluck('sensor'))->not->toContain('humidity');
+});
+
+test('high light alert is suppressed on transient single-reading spike', function () {
+    $now = now();
+
+    SensorReading::create(['light_level' => 320, 'recorded_at' => $now->copy()->subSeconds(20)]);
+    SensorReading::create(['light_level' => 330, 'recorded_at' => $now->copy()->subSeconds(10)]);
+
+    $result = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['light_level' => 1200]);
+
+    expect(collect($result['alerts'])->pluck('sensor'))->not->toContain('light');
+});
+
+test('sensor-data endpoint debounces transient DHT22 half-value drops and alerts on third consecutive low reading', function () {
+    config(['services.device.token' => 'secret-device-token']);
+
+    GrowingCycle::create([
+        'name' => 'DHT22 Debounce Cycle',
+        'mushroom_variety' => 'Gray Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->times(4);
+    $firebase->shouldReceive('getActuators')->times(4)->andReturn(['humidifier' => 'off']);
+    $firebase->shouldReceive('setActuator')->once()->with('humidifier', 'on');
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldReceive('sendAlert')
+        ->once()
+        ->with(Mockery::on(fn (array $payload): bool => $payload['sensor'] === 'temperature' && (float) $payload['value'] === 19.5));
+    $sms->shouldReceive('sendAlert')
+        ->once()
+        ->with(Mockery::on(fn (array $payload): bool => $payload['sensor'] === 'humidity' && (float) $payload['value'] === 70.0));
+    $this->app->instance(SmsService::class, $sms);
+
+    $headers = ['X-Device-Token' => 'secret-device-token'];
+    $basePayload = [
+        'co2_raw' => 550,
+        'light_level' => 330.0,
+        'soil_moisture' => 100,
+        'soil_status' => 'moist',
+    ];
+
+    // 1st transient DHT22 bit-shift drop (29.0/73.4 -> 14.5/36.7) -> no alert, no humidifier ON
+    $this->postJson('/api/sensor-data', [...$basePayload, 'temperature' => 14.5, 'humidity' => 36.7], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0)
+        ->assertJsonPath('commands_applied', 0);
+
+    // Recovers to normal -> resets streak
+    $this->postJson('/api/sensor-data', [...$basePayload, 'temperature' => 29.0, 'humidity' => 84.0], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0)
+        ->assertJsonPath('commands_applied', 0);
+
+    // 1st sustained low reading after recovery -> no alert yet
+    $this->postJson('/api/sensor-data', [...$basePayload, 'temperature' => 20.5, 'humidity' => 72.0], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0)
+        ->assertJsonPath('commands_applied', 0);
+
+    // Seed 2nd consecutive low reading so the next POST is the 3rd consecutive low reading
+    SensorReading::create(['temperature' => 20.0, 'humidity' => 71.0, 'recorded_at' => now()]);
+
+    // 3rd consecutive low reading -> fires temp + humidity alerts and turns humidifier ON
+    $this->postJson('/api/sensor-data', [...$basePayload, 'temperature' => 19.5, 'humidity' => 70.0], $headers)
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 2)
+        ->assertJsonPath('commands_applied', 1);
 });

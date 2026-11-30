@@ -84,9 +84,9 @@ class GrowingCycle extends Model
      * Count out-of-range threshold breaches per sensor using a rolling 15-minute
      * cooldown (matching the SMS alert cooldown). High-humidity spikes above the
      * upper target within 3 minutes after the humidifier shuts off are ignored
-     * while mist settles, and analog sensors (CO2, soil moisture) require the
-     * same consecutive-reading streak as ThresholdService so transient ADC
-     * glitches are not counted as real breaches.
+     * while mist settles, and all sensors require the same consecutive-reading
+     * streak as ThresholdService so transient DHT22/ADC glitches are not counted
+     * as real breaches.
      *
      * @param  array<string, mixed>|null  $thresholds
      * @return array{temperature: int, humidity: int, co2: int, soil_moisture: int, total_readings: int}
@@ -133,11 +133,15 @@ class GrowingCycle extends Model
                 $readings,
                 static fn (SensorReading $r): bool => $r->temperature !== null,
                 static fn (SensorReading $r): bool => $r->temperature < $tempMin || $r->temperature > $tempMax,
+                requiredConsecutive: ThresholdService::TEMPERATURE_ALERT_CONSECUTIVE_READINGS,
+                debounceWindowSeconds: ThresholdService::TEMPERATURE_DEBOUNCE_WINDOW_MINUTES * 60,
             ),
             'humidity' => $this->countBreachesWithCooldown(
                 $readings,
                 static fn (SensorReading $r): bool => $r->humidity !== null,
                 static fn (SensorReading $r): bool => $r->humidity < $humLow || ($r->humidity > $humHigh && ! $isPostOffSettling($r)),
+                requiredConsecutive: ThresholdService::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
+                debounceWindowSeconds: ThresholdService::HUMIDITY_DEBOUNCE_WINDOW_MINUTES * 60,
             ),
             'co2' => $this->countBreachesWithCooldown(
                 $readings,

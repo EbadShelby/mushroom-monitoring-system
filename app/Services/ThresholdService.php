@@ -7,6 +7,7 @@ use App\Models\GrowingCycle;
 use App\Models\SensorReading;
 use App\Models\Setting;
 use App\Support\LedSchedule;
+use Carbon\CarbonInterface;
 use Illuminate\Support\Facades\Cache;
 
 class ThresholdService
@@ -42,6 +43,31 @@ class ThresholdService
      * low threshold is treated as a fault (empty tank, blocked mist or faulty sensor).
      */
     private const HUMIDIFIER_STALL_MINUTES = 5;
+
+    /**
+     * Consecutive recent temperature readings required out of range before
+     * raising a temperature alert, filtering out transient DHT22 bit-shift glitches.
+     */
+    public const TEMPERATURE_ALERT_CONSECUTIVE_READINGS = 3;
+
+    /**
+     * Maximum age (in minutes) of prior readings counted as consecutive for
+     * temperature alert debouncing, so stale readings from before an outage are ignored.
+     */
+    public const TEMPERATURE_DEBOUNCE_WINDOW_MINUTES = 5;
+
+    /**
+     * Consecutive recent humidity readings required out of range before
+     * activating the humidifier or raising a humidity alert, filtering out
+     * transient DHT22 bit-shift glitches.
+     */
+    public const HUMIDITY_ALERT_CONSECUTIVE_READINGS = 3;
+
+    /**
+     * Maximum age (in minutes) of prior readings counted as consecutive for
+     * humidity debouncing, so stale readings from before an outage are ignored.
+     */
+    public const HUMIDITY_DEBOUNCE_WINDOW_MINUTES = 5;
 
     /**
      * Consecutive recent light readings required below light_min before
@@ -209,12 +235,23 @@ class ThresholdService
         if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'on'
             && isset($reading['humidity']) && (float) $reading['humidity'] < $t['humidity_low']
             && $lastHumidifierLog->triggered_at->lte(now()->subMinutes(self::HUMIDIFIER_STALL_MINUTES))) {
-            $alerts[] = $this->alert(
-                sensor: 'humidity',
-                value: (float) $reading['humidity'],
-                threshold: self::HUMIDIFIER_STALL_MINUTES.'m on, humidity not rising',
-                message: "[MushroomIoT] Humidity still LOW ({$reading['humidity']}%) after ".self::HUMIDIFIER_STALL_MINUTES.' mins of misting. Check water tanks, mist makers, and sensor.',
+            $humidity = (float) $reading['humidity'];
+            $recentHumidityReadings = $this->recentSensorReadings(
+                'humidity',
+                $humidity,
+                $currentReadingId,
+                self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
+                self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
             );
+
+            if ($this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                $alerts[] = $this->alert(
+                    sensor: 'humidity',
+                    value: $humidity,
+                    threshold: self::HUMIDIFIER_STALL_MINUTES.'m on, humidity not rising',
+                    message: "[MushroomIoT] Humidity still LOW ({$reading['humidity']}%) after ".self::HUMIDIFIER_STALL_MINUTES.' mins of misting. Check water tanks, mist makers, and sensor.',
+                );
+            }
         }
 
         // 2. Check resting cooldown (if currently OFF)
@@ -235,16 +272,27 @@ class ThresholdService
 
             if ($humidity <= $turnOnAt) {
                 if (! $humidifierCurrentlyOn && $humidifierRested) {
-                    $desiredHumidifier = 'on';
+                    $recentHumidityReadings = $this->recentSensorReadings(
+                        'humidity',
+                        $humidity,
+                        $currentReadingId,
+                        self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
+                        self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
+                    );
 
-                    // SMS only when humidity actually left the target range.
-                    if ($humidity < $t['humidity_low']) {
-                        $alerts[] = $this->alert(
-                            sensor: 'humidity',
-                            value: $humidity,
-                            threshold: "below {$t['humidity_low']}%",
-                            message: "[MushroomIoT] Humidity LOW: {$humidity}% (min: {$t['humidity_low']}%). Humidifier activated.",
-                        );
+                    if ($this->isSustainedAtOrBelow($recentHumidityReadings, $turnOnAt, self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                        $desiredHumidifier = 'on';
+
+                        // SMS only when humidity actually left the target range (sustained).
+                        if ($humidity < $t['humidity_low']
+                            && $this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                            $alerts[] = $this->alert(
+                                sensor: 'humidity',
+                                value: $humidity,
+                                threshold: "below {$t['humidity_low']}%",
+                                message: "[MushroomIoT] Humidity LOW: {$humidity}% (min: {$t['humidity_low']}%). Humidifier activated.",
+                            );
+                        }
                     }
                 }
             } elseif ($humidity >= $turnOffAt && $humidifierCurrentlyOn) {
@@ -270,19 +318,39 @@ class ThresholdService
             $temp = (float) $reading['temperature'];
 
             if ($temp < $t['temp_min']) {
-                $alerts[] = $this->alert(
-                    sensor: 'temperature',
-                    value: $temp,
-                    threshold: "below {$t['temp_min']}°C",
-                    message: "[MushroomIoT] Temperature LOW: {$temp}C (min: {$t['temp_min']}C). Please check chamber enclosure and ambient temperature.",
+                $recentTempReadings = $this->recentSensorReadings(
+                    'temperature',
+                    $temp,
+                    $currentReadingId,
+                    self::TEMPERATURE_ALERT_CONSECUTIVE_READINGS,
+                    self::TEMPERATURE_DEBOUNCE_WINDOW_MINUTES,
                 );
+
+                if ($this->isSustainedBelow($recentTempReadings, (float) $t['temp_min'], self::TEMPERATURE_ALERT_CONSECUTIVE_READINGS)) {
+                    $alerts[] = $this->alert(
+                        sensor: 'temperature',
+                        value: $temp,
+                        threshold: "below {$t['temp_min']}°C",
+                        message: "[MushroomIoT] Temperature LOW: {$temp}C (min: {$t['temp_min']}C). Please check chamber enclosure and ambient temperature.",
+                    );
+                }
             } elseif ($temp > $t['temp_max']) {
-                $alerts[] = $this->alert(
-                    sensor: 'temperature',
-                    value: $temp,
-                    threshold: "above {$t['temp_max']}°C",
-                    message: "[MushroomIoT] Temperature HIGH: {$temp}C (max: {$t['temp_max']}C). Please check chamber airflow and surrounding environment.",
+                $recentTempReadings = $this->recentSensorReadings(
+                    'temperature',
+                    $temp,
+                    $currentReadingId,
+                    self::TEMPERATURE_ALERT_CONSECUTIVE_READINGS,
+                    self::TEMPERATURE_DEBOUNCE_WINDOW_MINUTES,
                 );
+
+                if ($this->isSustainedAbove($recentTempReadings, (float) $t['temp_max'], self::TEMPERATURE_ALERT_CONSECUTIVE_READINGS)) {
+                    $alerts[] = $this->alert(
+                        sensor: 'temperature',
+                        value: $temp,
+                        threshold: "above {$t['temp_max']}°C",
+                        message: "[MushroomIoT] Temperature HIGH: {$temp}C (max: {$t['temp_max']}C). Please check chamber airflow and surrounding environment.",
+                    );
+                }
             }
         }
 
@@ -291,9 +359,15 @@ class ThresholdService
             $co2 = (int) $reading['co2_raw'];
 
             if ($co2 > $t['co2_max']) {
-                $recentCo2Readings = $this->recentCo2Readings($co2, $currentReadingId);
+                $recentCo2Readings = $this->recentSensorReadings(
+                    'co2_raw',
+                    (float) $co2,
+                    $currentReadingId,
+                    self::CO2_ALERT_CONSECUTIVE_READINGS,
+                    self::CO2_DEBOUNCE_WINDOW_MINUTES,
+                );
 
-                if ($this->isSustainedCo2Above($recentCo2Readings, (float) $t['co2_max'])) {
+                if ($this->isSustainedAbove($recentCo2Readings, (float) $t['co2_max'], self::CO2_ALERT_CONSECUTIVE_READINGS)) {
                     $alerts[] = $this->alert(
                         sensor: 'co2',
                         value: $co2,
@@ -315,7 +389,7 @@ class ThresholdService
                 && Setting::get('override_led') !== '1') {
                 $recentLightReadings = $this->recentLightReadings($light, $currentReadingId);
 
-                if ($this->isSustainedLightBelow($recentLightReadings, (float) $t['light_min'])) {
+                if ($this->isSustainedBelow($recentLightReadings, (float) $t['light_min'], self::LIGHT_ALERT_CONSECUTIVE_READINGS)) {
                     $alerts[] = $this->alert(
                         sensor: 'light',
                         value: $light,
@@ -324,12 +398,22 @@ class ThresholdService
                     );
                 }
             } elseif ($light > $t['light_max']) {
-                $alerts[] = $this->alert(
-                    sensor: 'light',
-                    value: $light,
-                    threshold: "above {$t['light_max']} lux",
-                    message: "[MushroomIoT] Light HIGH: {$light} lux (max: {$t['light_max']} lux). Please reduce direct light exposure.",
+                $recentLightReadings = $this->recentSensorReadings(
+                    'light_level',
+                    $light,
+                    $currentReadingId,
+                    self::LIGHT_ALERT_CONSECUTIVE_READINGS,
+                    self::LIGHT_DEBOUNCE_WINDOW_MINUTES,
                 );
+
+                if ($this->isSustainedAbove($recentLightReadings, (float) $t['light_max'], self::LIGHT_ALERT_CONSECUTIVE_READINGS)) {
+                    $alerts[] = $this->alert(
+                        sensor: 'light',
+                        value: $light,
+                        threshold: "above {$t['light_max']} lux",
+                        message: "[MushroomIoT] Light HIGH: {$light} lux (max: {$t['light_max']} lux). Please reduce direct light exposure.",
+                    );
+                }
             }
         }
 
@@ -340,16 +424,22 @@ class ThresholdService
             $soilCritical = (float) $t['soil_critical'];
 
             if ($soil < max($soilWarning, $soilCritical)) {
-                $recentSoilReadings = $this->recentSoilReadings($soil, $currentReadingId);
+                $recentSoilReadings = $this->recentSensorReadings(
+                    'soil_moisture',
+                    (float) $soil,
+                    $currentReadingId,
+                    self::SOIL_ALERT_CONSECUTIVE_READINGS,
+                    self::SOIL_DEBOUNCE_WINDOW_MINUTES,
+                );
 
-                if ($this->isSustainedSoilBelow($recentSoilReadings, $soilCritical)) {
+                if ($this->isSustainedBelow($recentSoilReadings, $soilCritical, self::SOIL_ALERT_CONSECUTIVE_READINGS)) {
                     $alerts[] = $this->alert(
                         sensor: 'soil_moisture',
                         value: $soil,
                         threshold: "below {$t['soil_critical']}% (CRITICAL)",
                         message: "[MushroomIoT] Substrate Moisture CRITICAL: {$soil}% (min: {$t['soil_critical']}%). Immediate inspection or hydration needed.",
                     );
-                } elseif ($this->isSustainedSoilBelow($recentSoilReadings, $soilWarning)) {
+                } elseif ($this->isSustainedBelow($recentSoilReadings, $soilWarning, self::SOIL_ALERT_CONSECUTIVE_READINGS)) {
                     $alerts[] = $this->alert(
                         sensor: 'soil_moisture',
                         value: $soil,
@@ -412,34 +502,57 @@ class ThresholdService
      */
     private function recentLightReadings(float $currentLight, ?int $currentReadingId): array
     {
-        $priorNeeded = self::LIGHT_ALERT_CONSECUTIVE_READINGS - 1;
-        $since = now()->subMinutes(self::LIGHT_DEBOUNCE_WINDOW_MINUTES);
-        $windowStart = LedSchedule::currentOnWindowStart();
+        return $this->recentSensorReadings(
+            'light_level',
+            $currentLight,
+            $currentReadingId,
+            self::LIGHT_ALERT_CONSECUTIVE_READINGS,
+            self::LIGHT_DEBOUNCE_WINDOW_MINUTES,
+            LedSchedule::currentOnWindowStart(),
+        );
+    }
 
-        if ($windowStart !== null && $windowStart->gt($since)) {
-            $since = $windowStart;
+    /**
+     * Return the current sensor reading followed by the most recent prior
+     * non-null readings within the debounce window.
+     *
+     * @return list<float>
+     */
+    private function recentSensorReadings(
+        string $column,
+        float $currentValue,
+        ?int $currentReadingId,
+        int $requiredConsecutive,
+        int $debounceWindowMinutes,
+        ?CarbonInterface $minSince = null,
+    ): array {
+        $priorNeeded = $requiredConsecutive - 1;
+        $since = now()->subMinutes($debounceWindowMinutes);
+
+        if ($minSince !== null && $minSince->gt($since)) {
+            $since = $minSince;
         }
 
         $prior = SensorReading::query()
-            ->whereNotNull('light_level')
+            ->whereNotNull($column)
             ->where('recorded_at', '>=', $since)
             ->when($currentReadingId !== null, fn ($query) => $query->where('id', '<', $currentReadingId))
             ->orderByDesc('recorded_at')
             ->orderByDesc('id')
             ->limit($priorNeeded)
-            ->pluck('light_level')
+            ->pluck($column)
             ->map(static fn ($value): float => (float) $value)
             ->all();
 
-        return [$currentLight, ...array_values($prior)];
+        return [$currentValue, ...array_values($prior)];
     }
 
     /**
      * @param  list<float>  $readings
      */
-    private function isSustainedLightBelow(array $readings, float $threshold): bool
+    private function isSustainedBelow(array $readings, float $threshold, int $requiredConsecutive): bool
     {
-        if (count($readings) < self::LIGHT_ALERT_CONSECUTIVE_READINGS) {
+        if (count($readings) < $requiredConsecutive) {
             return false;
         }
 
@@ -453,40 +566,16 @@ class ThresholdService
     }
 
     /**
-     * Return the current soil moisture value followed by the most recent prior
-     * non-null readings within the debounce window.
-     *
-     * @return list<int>
+     * @param  list<float>  $readings
      */
-    private function recentSoilReadings(int $currentSoil, ?int $currentReadingId): array
+    private function isSustainedAtOrBelow(array $readings, float $threshold, int $requiredConsecutive): bool
     {
-        $priorNeeded = self::SOIL_ALERT_CONSECUTIVE_READINGS - 1;
-
-        $prior = SensorReading::query()
-            ->whereNotNull('soil_moisture')
-            ->where('recorded_at', '>=', now()->subMinutes(self::SOIL_DEBOUNCE_WINDOW_MINUTES))
-            ->when($currentReadingId !== null, fn ($query) => $query->where('id', '<', $currentReadingId))
-            ->orderByDesc('recorded_at')
-            ->orderByDesc('id')
-            ->limit($priorNeeded)
-            ->pluck('soil_moisture')
-            ->map(static fn ($value): int => (int) $value)
-            ->all();
-
-        return [$currentSoil, ...array_values($prior)];
-    }
-
-    /**
-     * @param  list<int>  $readings
-     */
-    private function isSustainedSoilBelow(array $readings, float $threshold): bool
-    {
-        if (count($readings) < self::SOIL_ALERT_CONSECUTIVE_READINGS) {
+        if (count($readings) < $requiredConsecutive) {
             return false;
         }
 
         foreach ($readings as $value) {
-            if ($value >= $threshold) {
+            if ($value > $threshold) {
                 return false;
             }
         }
@@ -495,35 +584,11 @@ class ThresholdService
     }
 
     /**
-     * Return the current CO2 reading followed by the most recent prior
-     * non-null readings within the debounce window.
-     *
-     * @return list<int>
+     * @param  list<float>  $readings
      */
-    private function recentCo2Readings(int $currentCo2, ?int $currentReadingId): array
+    private function isSustainedAbove(array $readings, float $threshold, int $requiredConsecutive): bool
     {
-        $priorNeeded = self::CO2_ALERT_CONSECUTIVE_READINGS - 1;
-
-        $prior = SensorReading::query()
-            ->whereNotNull('co2_raw')
-            ->where('recorded_at', '>=', now()->subMinutes(self::CO2_DEBOUNCE_WINDOW_MINUTES))
-            ->when($currentReadingId !== null, fn ($query) => $query->where('id', '<', $currentReadingId))
-            ->orderByDesc('recorded_at')
-            ->orderByDesc('id')
-            ->limit($priorNeeded)
-            ->pluck('co2_raw')
-            ->map(static fn ($value): int => (int) $value)
-            ->all();
-
-        return [$currentCo2, ...array_values($prior)];
-    }
-
-    /**
-     * @param  list<int>  $readings
-     */
-    private function isSustainedCo2Above(array $readings, float $threshold): bool
-    {
-        if (count($readings) < self::CO2_ALERT_CONSECUTIVE_READINGS) {
+        if (count($readings) < $requiredConsecutive) {
             return false;
         }
 

@@ -78,12 +78,17 @@ unsigned long lastSend = 0;
 const unsigned long SEND_INTERVAL        = 10000; // 10 seconds
 const unsigned long WIFI_TIMEOUT_MS      = 20000; // restart if WiFi fails to connect on boot
 const unsigned long DHT_CACHE_MAX_AGE_MS = 30000; // tolerate transient DHT22 NaN reads up to 30s
+const unsigned long DHT_JUMP_WINDOW_MS   = 60000; // apply spike jump filter only when baseline is recent
+const float DHT_MAX_TEMP_JUMP            = 5.0f;  // °C max single-step jump before requiring confirmation
+const float DHT_MAX_HUM_JUMP             = 20.0f; // % RH max single-step jump before requiring confirmation
 const int MAX_CONSECUTIVE_FAILURES       = 10;    // auto-restart after ~2 mins of failures
 int consecutiveFailures = 0;
 
 float lastValidTemp          = NAN;
 float lastValidHum           = NAN;
 unsigned long lastValidDhtMs = 0;
+float pendingDhtTemp         = NAN;
+float pendingDhtHum          = NAN;
 
 const char* resetReasonName(esp_reset_reason_t reason) {
   switch (reason) {
@@ -209,13 +214,47 @@ void loop() {
   Serial.println("       SENSOR READINGS SUMMARY          ");
   Serial.println("========================================");
 
+  unsigned long readNow = millis();
   if (!isnan(temperature) && !isnan(humidity)) {
-    lastValidTemp  = temperature;
-    lastValidHum   = humidity;
-    lastValidDhtMs = millis();
-    Serial.printf("🌡️  Temperature : %.1f °C\n", temperature);
-    Serial.printf("💧 Humidity    : %.1f %% \n", humidity);
+    bool hasRecentBaseline = !isnan(lastValidTemp) && !isnan(lastValidHum) &&
+                             (readNow - lastValidDhtMs <= DHT_JUMP_WINDOW_MS);
+    bool isSpike = hasRecentBaseline &&
+                   (fabsf(temperature - lastValidTemp) > DHT_MAX_TEMP_JUMP ||
+                    fabsf(humidity - lastValidHum) > DHT_MAX_HUM_JUMP);
+
+    if (isSpike) {
+      bool confirmed = !isnan(pendingDhtTemp) && !isnan(pendingDhtHum) &&
+                       fabsf(temperature - pendingDhtTemp) <= DHT_MAX_TEMP_JUMP &&
+                       fabsf(humidity - pendingDhtHum) <= DHT_MAX_HUM_JUMP;
+
+      if (confirmed) {
+        lastValidTemp  = temperature;
+        lastValidHum   = humidity;
+        lastValidDhtMs = readNow;
+        pendingDhtTemp = NAN;
+        pendingDhtHum  = NAN;
+        Serial.printf("🌡️  Temperature : %.1f °C (confirmed shift)\n", temperature);
+        Serial.printf("💧 Humidity    : %.1f %% \n", humidity);
+      } else {
+        pendingDhtTemp = temperature;
+        pendingDhtHum  = humidity;
+        Serial.printf("⚠️  DHT22: Rejected spike (%.1f °C / %.1f %% vs %.1f °C / %.1f %%) — awaiting confirmation\n",
+                      temperature, humidity, lastValidTemp, lastValidHum);
+        temperature = NAN;
+        humidity    = NAN;
+      }
+    } else {
+      lastValidTemp  = temperature;
+      lastValidHum   = humidity;
+      lastValidDhtMs = readNow;
+      pendingDhtTemp = NAN;
+      pendingDhtHum  = NAN;
+      Serial.printf("🌡️  Temperature : %.1f °C\n", temperature);
+      Serial.printf("💧 Humidity    : %.1f %% \n", humidity);
+    }
   } else {
+    pendingDhtTemp = NAN;
+    pendingDhtHum  = NAN;
     Serial.println("❌ DHT22: Failed to read");
   }
 

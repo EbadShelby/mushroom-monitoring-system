@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\GrowingCycle;
+use App\Models\SensorReading;
 use App\Models\User;
 use App\Services\FirebaseService;
 use App\Services\ThresholdService;
@@ -54,6 +55,9 @@ test('admin can customize humidifier auto on and off levels in settings', functi
     $firebase = Mockery::mock(FirebaseService::class);
     $firebase->shouldReceive('getActuators')->andReturn(['humidifier' => 'off']);
     $service = new ThresholdService($firebase);
+
+    SensorReading::create(['growing_cycle_id' => $cycle->id, 'humidity' => 76.0, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['growing_cycle_id' => $cycle->id, 'humidity' => 76.0, 'recorded_at' => now()->subSeconds(10)]);
 
     expect($service->evaluate(['humidity' => 77.0], $cycle)['commands']['humidifier'])->toBeNull()
         ->and($service->evaluate(['humidity' => 76.0], $cycle)['commands']['humidifier'])->toBe('on');
