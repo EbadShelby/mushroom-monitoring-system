@@ -676,3 +676,35 @@ test('breach summary ignores transient CO2 and soil spikes and only counts susta
         ->and($summary['co2'])->toBe(1)
         ->and($summary['soil_moisture'])->toBe(1);
 });
+
+test('authenticated user can download a growing cycle pdf report', function () {
+    $user = User::factory()->create(['role' => 'faculty']);
+
+    $cycle = GrowingCycle::create([
+        'name' => 'PDF Report Batch',
+        'mushroom_variety' => 'Gray Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => '2026-11-01',
+        'status' => 'active',
+    ]);
+
+    foreach ([0, 10, 20] as $sec) {
+        SensorReading::create([
+            'growing_cycle_id' => $cycle->id,
+            'temperature' => 33.0,
+            'humidity' => 84.0,
+            'co2_raw' => 650,
+            'light_level' => 300,
+            'soil_moisture' => 65,
+            'soil_status' => 'moist',
+            'recorded_at' => "2026-11-02 10:00:{$sec}",
+        ]);
+    }
+
+    $response = $this->actingAs($user)->get(route('reports.show', $cycle));
+
+    $response->assertSuccessful()
+        ->assertHeader('content-type', 'application/pdf');
+
+    expect($response->getContent())->toStartWith('%PDF-');
+});

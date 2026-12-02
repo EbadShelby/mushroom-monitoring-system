@@ -6,12 +6,12 @@ use App\Models\ActuatorLog;
 use App\Models\AlertLog;
 use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
-use App\Models\SensorReading;
 use App\Services\HumidifierMistService;
 use App\Services\ThresholdService;
 use App\Support\LedSchedule;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -80,16 +80,23 @@ class DashboardController extends Controller
                     default => now()->subHours(6),
                 };
 
-                $readings = SensorReading::where('recorded_at', '>=', $timeWindow)
+                $readings = DB::table('sensor_readings')
+                    ->where('recorded_at', '>=', $timeWindow)
                     ->orderBy('recorded_at')
-                    ->get(['recorded_at', 'temperature', 'humidity']);
+                    ->select(['recorded_at', 'temperature', 'humidity'])
+                    ->cursor();
 
                 if ($interval === '1m') {
-                    return array_values($readings->map(fn (SensorReading $r) => [
-                        'time' => Carbon::parse($r->recorded_at)->toIso8601String(),
-                        'temperature' => $r->temperature,
-                        'humidity' => $r->humidity,
-                    ])->all());
+                    $points = [];
+                    foreach ($readings as $r) {
+                        $points[] = [
+                            'time' => Carbon::parse((string) $r->recorded_at)->toIso8601String(),
+                            'temperature' => $r->temperature !== null ? (float) $r->temperature : null,
+                            'humidity' => $r->humidity !== null ? (float) $r->humidity : null,
+                        ];
+                    }
+
+                    return $points;
                 }
 
                 $intervalSeconds = match ($interval) {
@@ -98,25 +105,38 @@ class DashboardController extends Controller
                     default => 5 * 60,
                 };
 
-                /** @var array<int, array{temp: list<float|null>, hum: list<float|null>}> $grouped */
+                /** @var array<int, array{tempSum: float, tempCount: int, humSum: float, humCount: int}> $grouped */
                 $grouped = [];
                 foreach ($readings as $r) {
-                    $timestamp = (int) Carbon::parse($r->recorded_at)->timestamp;
+                    $rawTs = strtotime((string) $r->recorded_at);
+                    $timestamp = $rawTs !== false ? $rawTs : Carbon::parse((string) $r->recorded_at)->getTimestamp();
                     $roundedTime = (int) (floor($timestamp / $intervalSeconds) * $intervalSeconds);
 
                     if (! isset($grouped[$roundedTime])) {
-                        $grouped[$roundedTime] = ['temp' => [], 'hum' => []];
+                        $grouped[$roundedTime] = ['tempSum' => 0.0, 'tempCount' => 0, 'humSum' => 0.0, 'humCount' => 0];
                     }
-                    $grouped[$roundedTime]['temp'][] = $r->temperature;
-                    $grouped[$roundedTime]['hum'][] = $r->humidity;
+
+                    if ($r->temperature !== null) {
+                        $grouped[$roundedTime]['tempSum'] += (float) $r->temperature;
+                        $grouped[$roundedTime]['tempCount']++;
+                    }
+
+                    if ($r->humidity !== null) {
+                        $grouped[$roundedTime]['humSum'] += (float) $r->humidity;
+                        $grouped[$roundedTime]['humCount']++;
+                    }
                 }
 
                 $chartData = [];
                 foreach ($grouped as $time => $values) {
                     $chartData[] = [
                         'time' => Carbon::createFromTimestamp($time)->toIso8601String(),
-                        'temperature' => round(array_sum($values['temp']) / count($values['temp']), 1),
-                        'humidity' => round(array_sum($values['hum']) / count($values['hum']), 1),
+                        'temperature' => $values['tempCount'] > 0
+                            ? round($values['tempSum'] / $values['tempCount'], 1)
+                            : null,
+                        'humidity' => $values['humCount'] > 0
+                            ? round($values['humSum'] / $values['humCount'], 1)
+                            : null,
                     ];
                 }
 

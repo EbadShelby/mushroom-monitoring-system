@@ -205,3 +205,37 @@ test('historical chart rejects invalid intervals and sensors', function () {
         ->assertUnprocessable()
         ->assertJsonValidationErrors('sensors.0');
 });
+
+test('historical export streams csv rows matching the requested date range and sensors', function () {
+    $user = User::factory()->create();
+
+    SensorReading::create([
+        'temperature' => 25.4,
+        'humidity' => 85.2,
+        'co2_raw' => 620,
+        'recorded_at' => '2026-11-10 08:00:00',
+    ]);
+
+    SensorReading::create([
+        'temperature' => 29.1,
+        'humidity' => 80.0,
+        'co2_raw' => 700,
+        'recorded_at' => '2026-11-15 08:00:00',
+    ]);
+
+    $response = $this->actingAs($user)->get(route('historical.export', [
+        'from' => '2026-11-10',
+        'to' => '2026-11-10',
+        'sensors' => ['temperature', 'humidity'],
+    ]));
+
+    $response->assertSuccessful()
+        ->assertHeader('content-type', 'text/csv; charset=utf-8');
+
+    $csv = $response->streamedContent();
+
+    expect($csv)->toContain('Recorded At')
+        ->and($csv)->toContain('2026-11-10 08:00:00')
+        ->and($csv)->toContain('25.4')
+        ->and($csv)->not->toContain('2026-11-15 08:00:00');
+});

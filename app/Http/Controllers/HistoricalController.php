@@ -5,10 +5,11 @@ namespace App\Http\Controllers;
 use App\Models\SensorReading;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class HistoricalController extends Controller
 {
@@ -164,7 +165,7 @@ class HistoricalController extends Controller
         return response()->json($chartData);
     }
 
-    public function export(Request $request): HttpResponse
+    public function export(Request $request): StreamedResponse
     {
         $request->validate([
             'from' => ['nullable', 'date'],
@@ -173,15 +174,12 @@ class HistoricalController extends Controller
             'sensors.*' => ['string', 'in:temperature,humidity,co2_raw,light_level,soil_moisture'],
         ]);
 
+        /** @var list<string> $sensors */
         $sensors = $request->input('sensors', self::ALLOWED_SENSORS);
         $columns = array_merge(['recorded_at'], $sensors);
 
-        $readings = SensorReading::query()
-            ->select($columns)
-            ->when($request->filled('from'), fn ($q) => $q->where('recorded_at', '>=', $request->input('from')))
-            ->when($request->filled('to'), fn ($q) => $q->where('recorded_at', '<=', $request->input('to').' 23:59:59'))
-            ->orderBy('recorded_at')
-            ->get();
+        $from = $request->filled('from') ? $request->string('from')->toString() : null;
+        $to = $request->filled('to') ? $request->string('to')->toString().' 23:59:59' : null;
 
         $csvHeaders = array_map(fn ($col) => match ($col) {
             'recorded_at' => 'Recorded At',
@@ -193,19 +191,31 @@ class HistoricalController extends Controller
             default => $col,
         }, $columns);
 
-        $csv = implode(',', $csvHeaders)."\n";
-        foreach ($readings as $row) {
-            $values = array_map(fn ($col) => $row->$col instanceof Carbon
-                ? $row->$col->format('Y-m-d H:i:s')
-                : ($row->$col ?? ''), $columns);
-            $csv .= implode(',', $values)."\n";
-        }
-
         $filename = 'sensor_readings_'.now()->format('Ymd_His').'.csv';
 
-        return response($csv, 200, [
+        return response()->streamDownload(function () use ($columns, $csvHeaders, $from, $to): void {
+            $handle = fopen('php://output', 'w');
+
+            if ($handle === false) {
+                return;
+            }
+
+            fputcsv($handle, $csvHeaders);
+
+            $query = DB::table('sensor_readings')
+                ->select($columns)
+                ->when($from !== null, fn ($q) => $q->where('recorded_at', '>=', $from))
+                ->when($to !== null, fn ($q) => $q->where('recorded_at', '<=', $to))
+                ->orderBy('recorded_at');
+
+            foreach ($query->cursor() as $row) {
+                $values = array_map(static fn (string $col) => $row->$col ?? '', $columns);
+                fputcsv($handle, $values);
+            }
+
+            fclose($handle);
+        }, $filename, [
             'Content-Type' => 'text/csv',
-            'Content-Disposition' => "attachment; filename=\"{$filename}\"",
         ]);
     }
 }
