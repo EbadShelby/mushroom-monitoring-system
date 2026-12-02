@@ -218,7 +218,16 @@ export const useSensorStore = defineStore('sensor', () => {
             sensorsRef,
             (snapshot) => {
                 if (snapshot.exists()) {
-                    sensors.value = snapshot.val() as SensorData;
+                    const raw = snapshot.val() as Partial<SensorData>;
+                    sensors.value = {
+                        temperature: raw.temperature ?? null,
+                        humidity: raw.humidity ?? null,
+                        co2_raw: raw.co2_raw ?? null,
+                        light_level: raw.light_level ?? null,
+                        soil_moisture: raw.soil_moisture ?? null,
+                        soil_status: raw.soil_status ?? null,
+                        last_updated: raw.last_updated ?? null,
+                    };
                     isConnected.value = true;
                     resetOfflineTimer();
                 }

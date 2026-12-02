@@ -262,7 +262,20 @@ class ThresholdService
             }
         }
 
-        // 3. Normal humidity evaluation (only if runtime limit not exceeded)
+        // 3. Sensor fail-safe: never keep misting blindly if the DHT22 reports null humidity
+        if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn
+            && array_key_exists('humidity', $reading) && $reading['humidity'] === null) {
+            $desiredHumidifier = 'off';
+
+            $alerts[] = $this->alert(
+                sensor: 'humidity',
+                value: 0,
+                threshold: 'DHT22 sensor unavailable',
+                message: '[MushroomIoT] DHT22 sensor unresponsive (no humidity reading). Humidifier turned OFF for safety. Please check sensor wiring or power-cycle the ESP32.',
+            );
+        }
+
+        // 4. Normal humidity evaluation (only if runtime limit not exceeded)
         if (! $humidifierRuntimeExceeded && isset($reading['humidity'])) {
             $humidity = (float) $reading['humidity'];
 

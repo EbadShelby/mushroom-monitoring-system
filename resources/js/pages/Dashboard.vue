@@ -463,9 +463,27 @@ function formatDuration(totalSeconds: number): string {
                 </div>
             </div>
 
+            <!-- DHT22 Sensor Unresponsive Banner -->
+            <div
+                v-if="
+                    store.isConnected &&
+                    !store.isLoading &&
+                    (store.sensors.temperature === null ||
+                        store.sensors.humidity === null)
+                "
+                class="flex items-center gap-3 rounded-xl border border-amber-500/40 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 shadow-sm backdrop-blur-md dark:text-amber-300"
+            >
+                <AlertTriangle class="h-4 w-4 shrink-0" />
+                <span class="font-medium"
+                    >DHT22 sensor is not responding (no temperature/humidity
+                    reading). Check wiring or power-cycle the ESP32 — humidifier
+                    auto-misting is paused for safety.</span
+                >
+            </div>
+
             <!-- Alert Banner -->
             <div
-                v-if="anyWarning && store.isConnected"
+                v-else-if="anyWarning && store.isConnected"
                 class="flex items-center gap-3 rounded-xl border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm text-destructive shadow-sm backdrop-blur-md dark:text-destructive"
             >
                 <AlertTriangle class="h-4 w-4 shrink-0" />
@@ -536,7 +554,17 @@ function formatDuration(totalSeconds: number): string {
                             }}°C</span
                         >
                         <span
-                            v-if="!hasActiveCycle"
+                            v-if="
+                                store.isConnected &&
+                                !store.isLoading &&
+                                store.sensors.temperature === null
+                            "
+                            class="flex animate-pulse items-center gap-1 font-medium text-destructive"
+                        >
+                            <AlertCircle class="h-4 w-4" /> No reading
+                        </span>
+                        <span
+                            v-else-if="!hasActiveCycle"
                             class="text-xs font-medium text-muted-foreground"
                             >Idle</span
                         >
@@ -612,7 +640,17 @@ function formatDuration(totalSeconds: number): string {
                             }}%</span
                         >
                         <span
-                            v-if="!hasActiveCycle"
+                            v-if="
+                                store.isConnected &&
+                                !store.isLoading &&
+                                store.sensors.humidity === null
+                            "
+                            class="flex animate-pulse items-center gap-1 font-medium text-destructive"
+                        >
+                            <AlertCircle class="h-4 w-4" /> No reading
+                        </span>
+                        <span
+                            v-else-if="!hasActiveCycle"
                             class="text-xs font-medium text-muted-foreground"
                             >Idle</span
                         >

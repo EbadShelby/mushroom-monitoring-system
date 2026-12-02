@@ -78,6 +78,40 @@ test('humidifier continuous runtime limit shuts off after 15 minutes', function 
     expect($alerts->contains(fn ($a) => str_contains($a['message'], 'Humidifier ran for 15 mins')))->toBeTrue();
 });
 
+test('humidifier shuts off immediately as a fail-safe when DHT22 reports null humidity while running', function () {
+    $cycle = GrowingCycle::create([
+        'name' => 'DHT22 Fail-safe Cycle',
+        'mushroom_variety' => 'Gray Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    $onResult = thresholdServiceWithActuators(['humidifier' => 'on'])->evaluate([
+        'temperature' => null,
+        'humidity' => null,
+        'co2_raw' => 650,
+        'light_level' => 250,
+        'soil_moisture' => 68,
+    ], $cycle);
+
+    expect($onResult['commands']['humidifier'])->toBe('off')
+        ->and($onResult['alerts'])->toHaveCount(1)
+        ->and($onResult['alerts'][0]['threshold'])->toBe('DHT22 sensor unavailable');
+
+    // Once turned off, subsequent null readings do not re-trigger commands or burn SMS alerts
+    $offResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate([
+        'temperature' => null,
+        'humidity' => null,
+        'co2_raw' => 650,
+        'light_level' => 250,
+        'soil_moisture' => 68,
+    ], $cycle);
+
+    expect($offResult['commands']['humidifier'])->toBeNull()
+        ->and($offResult['alerts'])->toBeEmpty();
+});
+
 test('high temperature and CO2 only raise alerts without actuator commands', function () {
     $service = thresholdServiceWithActuators([
         'humidifier' => 'off',

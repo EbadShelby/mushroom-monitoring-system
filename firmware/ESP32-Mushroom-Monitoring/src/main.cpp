@@ -1,5 +1,6 @@
 #include <Arduino.h>
 #include <esp_system.h>
+#include <esp_task_wdt.h>
 #include <math.h>
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
@@ -75,13 +76,16 @@ BH1750 lightMeter;
 
 // ─── Timing & Recovery ──────────────────────────────
 unsigned long lastSend = 0;
+unsigned long lastDhtReinitMs = 0;
 const unsigned long SEND_INTERVAL        = 10000; // 10 seconds
 const unsigned long WIFI_TIMEOUT_MS      = 20000; // restart if WiFi fails to connect on boot
 const unsigned long DHT_CACHE_MAX_AGE_MS = 30000; // tolerate transient DHT22 NaN reads up to 30s
+const unsigned long DHT_REINIT_INTERVAL  = 30000; // retry dht.begin() every 30s while unresponsive
 const unsigned long DHT_JUMP_WINDOW_MS   = 60000; // apply spike jump filter only when baseline is recent
 const float DHT_MAX_TEMP_JUMP            = 5.0f;  // °C max single-step jump before requiring confirmation
 const float DHT_MAX_HUM_JUMP             = 20.0f; // % RH max single-step jump before requiring confirmation
-const int MAX_CONSECUTIVE_FAILURES       = 10;    // auto-restart after ~2 mins of failures
+const int MAX_CONSECUTIVE_FAILURES       = 10;    // auto-restart after ~2 mins of WiFi/HTTP failures
+const uint32_t WDT_TIMEOUT_SECONDS       = 30;    // hardware watchdog reset if loop() hangs
 int consecutiveFailures = 0;
 
 float lastValidTemp          = NAN;
@@ -123,6 +127,7 @@ void setup() {
   Serial.println("✅ DHT22 ready");
 
   Wire.begin(21, 22);
+  Wire.setTimeOut(1000);
   if (lightMeter.begin(BH1750::CONTINUOUS_HIGH_RES_MODE)) {
     Serial.println("✅ BH1750 ready");
   } else {
@@ -164,11 +169,26 @@ void setup() {
   Serial.println("📍 IP: " + WiFi.localIP().toString());
   Serial.println("======================================");
 
+  // Enable hardware watchdog after boot warmup/WiFi connect so hung I2C/TLS calls auto-recover
+#if defined(ESP_IDF_VERSION_MAJOR) && ESP_IDF_VERSION_MAJOR >= 5
+  esp_task_wdt_config_t wdtConfig = {
+    .timeout_ms = WDT_TIMEOUT_SECONDS * 1000,
+    .idle_core_mask = 0,
+    .trigger_panic = true,
+  };
+  esp_task_wdt_reconfigure(&wdtConfig);
+#else
+  esp_task_wdt_init(WDT_TIMEOUT_SECONDS, true);
+#endif
+  esp_task_wdt_add(NULL);
+
   // Restore relay states immediately on boot before the first sensor POST
   pollActuatorCommands();
+  esp_task_wdt_reset();
 }
 
 void loop() {
+  esp_task_wdt_reset();
   float humidity    = dht.readHumidity();
   float temperature = dht.readTemperature();
 
@@ -282,32 +302,44 @@ void loop() {
       Serial.println("⚠️  WiFi disconnected — attempting reconnect...");
       WiFi.reconnect();
       consecutiveFailures++;
-    } else if (hasFreshDht || hasCachedDht) {
-      float sendTemp = hasFreshDht ? temperature : lastValidTemp;
-      float sendHum  = hasFreshDht ? humidity    : lastValidHum;
+    } else {
+      float sendTemp = NAN;
+      float sendHum  = NAN;
 
-      if (hasCachedDht) {
+      if (hasFreshDht) {
+        sendTemp = temperature;
+        sendHum  = humidity;
+      } else if (hasCachedDht) {
+        sendTemp = lastValidTemp;
+        sendHum  = lastValidHum;
         Serial.printf("ℹ️  Using cached DHT22 reading (%lus old)\n",
                       (now - lastValidDhtMs) / 1000);
+      } else {
+        Serial.println("⚠️  DHT22 unresponsive for >30s — sending null temp/humidity with live CO2/light/soil");
+        if (now - lastDhtReinitMs >= DHT_REINIT_INTERVAL) {
+          lastDhtReinitMs = now;
+          dht.begin();
+          Serial.println("🔄 Re-initialized DHT22 bus");
+        }
       }
 
       bool ok = sendSensorData(sendTemp, sendHum, co2Raw,
                                lux, soilMoisture, soilStatus);
+      esp_task_wdt_reset();
+
       if (ok) {
         consecutiveFailures = 0;
       } else {
         consecutiveFailures++;
       }
+
       delay(1000);
       pollActuatorCommands();
-    } else {
-      Serial.println("⚠️  Skipping send — DHT22 unresponsive for >30s");
-      consecutiveFailures++;
-      pollActuatorCommands();
+      esp_task_wdt_reset();
     }
 
     if (consecutiveFailures >= MAX_CONSECUTIVE_FAILURES) {
-      Serial.println("🔄 Too many consecutive failures — restarting ESP32...");
+      Serial.println("🔄 Too many consecutive WiFi/HTTP failures — restarting ESP32...");
       delay(1000);
       ESP.restart();
     }
@@ -328,11 +360,15 @@ bool sendSensorData(float temp, float hum, int co2,
   http.addHeader("Accept", "application/json");
   http.addHeader("X-Device-Token", deviceToken);
 
+  String tempJson  = isnan(temp)  ? "null" : String(temp, 1);
+  String humJson   = isnan(hum)   ? "null" : String(hum, 1);
+  String lightJson = (isnan(light) || light < 0.0f) ? "null" : String(light, 1);
+
   String body = "{";
-  body += "\"temperature\":"   + String(temp, 1)  + ",";
-  body += "\"humidity\":"      + String(hum, 1)   + ",";
+  body += "\"temperature\":"   + tempJson          + ",";
+  body += "\"humidity\":"      + humJson           + ",";
   body += "\"co2_raw\":"       + String(co2)       + ",";
-  body += "\"light_level\":"   + String(light, 1) + ",";
+  body += "\"light_level\":"   + lightJson         + ",";
   body += "\"soil_moisture\":" + String(soil)      + ",";
   body += "\"soil_status\":\"" + soilStatus        + "\"";
   body += "}";
