@@ -406,6 +406,7 @@ test('completing a growing cycle can optionally record harvest measurements in o
         ->postJson("/api/cycles/{$cycle->id}/end", [
             'fruiting_body_count' => 135,
             'height_cm' => 8.4,
+            'width_cm' => 5.3,
             'cap_diameter_cm' => 6.1,
             'harvest_notes' => 'Clean first harvest',
         ])
@@ -416,8 +417,32 @@ test('completing a growing cycle can optionally record harvest measurements in o
     expect($measurement)->not->toBeNull()
         ->and($measurement->fruiting_body_count)->toBe(135)
         ->and((float) $measurement->height_cm)->toBe(8.4)
+        ->and((float) $measurement->width_cm)->toBe(5.3)
         ->and((float) $measurement->cap_diameter_cm)->toBe(6.1)
         ->and($measurement->notes)->toBe('Clean first harvest');
+});
+
+test('completing a growing cycle with only width_cm still creates a harvest measurement', function () {
+    $user = User::factory()->create(['role' => 'faculty']);
+
+    $cycle = GrowingCycle::create([
+        'name' => 'Width Only Harvest Batch',
+        'mushroom_variety' => 'White Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->subDays(12)->toDateString(),
+        'status' => 'active',
+    ]);
+
+    $this->actingAs($user)
+        ->postJson("/api/cycles/{$cycle->id}/end", [
+            'width_cm' => 4.7,
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('cycle.status', 'completed');
+
+    $measurement = MushroomMeasurement::where('growing_cycle_id', $cycle->id)->first();
+    expect($measurement)->not->toBeNull()
+        ->and((float) $measurement->width_cm)->toBe(4.7);
 });
 
 test('completing a growing cycle without harvest fields still completes cleanly', function () {
@@ -489,6 +514,7 @@ test('authenticated user can compare growing cycles by averages, breaches, and h
         'user_id' => $student->id,
         'observed_date' => '2026-10-05',
         'height_cm' => 9.5,
+        'width_cm' => 5.8,
         'cap_diameter_cm' => 7.2,
         'fruiting_body_count' => 140,
     ]);
@@ -502,11 +528,13 @@ test('authenticated user can compare growing cycles by averages, breaches, and h
         ->assertJsonPath('cycles.0.averages.humidity', 84)
         ->assertJsonPath('cycles.0.breaches.total', 0)
         ->assertJsonPath('cycles.0.harvest.total_fruiting_bodies', 140)
+        ->assertJsonPath('cycles.0.harvest.avg_width_cm', 5.8)
         ->assertJsonPath('cycles.1.name', 'Batch Beta')
         ->assertJsonPath('cycles.1.breaches.temperature', 1)
         ->assertJsonPath('cycles.1.breaches.humidity', 1)
         ->assertJsonPath('cycles.1.breaches.total', 2)
-        ->assertJsonPath('cycles.1.harvest.records_count', 0);
+        ->assertJsonPath('cycles.1.harvest.records_count', 0)
+        ->assertJsonPath('cycles.1.harvest.avg_width_cm', null);
 });
 
 test('cycle compare requires at least two distinct valid cycle ids', function () {

@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $flush_number
  * @property float|null $weight_g
  * @property float|null $height_cm
+ * @property float|null $width_cm
  * @property float|null $cap_diameter_cm
  * @property int|null $fruiting_body_count
  * @property string|null $photo_path
@@ -30,6 +31,7 @@ class MushroomMeasurement extends Model
         'flush_number',
         'weight_g',
         'height_cm',
+        'width_cm',
         'cap_diameter_cm',
         'fruiting_body_count',
         'photo_path',

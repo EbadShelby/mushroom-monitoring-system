@@ -80,6 +80,7 @@ interface ComparedCycle {
         records_count: number;
         total_fruiting_bodies: number | null;
         avg_height_cm: number | null;
+        avg_width_cm: number | null;
         avg_cap_diameter_cm: number | null;
     };
 }
@@ -389,6 +390,7 @@ const endHarvestForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
     fruiting_body_count: '' as string | number,
     height_cm: '' as string | number,
+    width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
     harvest_notes: '',
 });
@@ -397,6 +399,7 @@ const hasEndHarvestInput = computed(
     () =>
         String(endHarvestForm.value.fruiting_body_count).trim() !== '' ||
         String(endHarvestForm.value.height_cm).trim() !== '' ||
+        String(endHarvestForm.value.width_cm).trim() !== '' ||
         String(endHarvestForm.value.cap_diameter_cm).trim() !== '' ||
         endHarvestForm.value.harvest_notes.trim() !== '',
 );
@@ -407,6 +410,7 @@ function endCycle(cycle: GrowingCycle) {
         observed_date: new Date().toISOString().split('T')[0],
         fruiting_body_count: '',
         height_cm: '',
+        width_cm: '',
         cap_diameter_cm: '',
         harvest_notes: '',
     };
@@ -441,6 +445,10 @@ async function confirmEndCycle() {
                   height_cm:
                       String(endHarvestForm.value.height_cm).trim() !== ''
                           ? Number(endHarvestForm.value.height_cm)
+                          : null,
+                  width_cm:
+                      String(endHarvestForm.value.width_cm).trim() !== ''
+                          ? Number(endHarvestForm.value.width_cm)
                           : null,
                   cap_diameter_cm:
                       String(endHarvestForm.value.cap_diameter_cm).trim() !== ''
@@ -503,6 +511,7 @@ const measurementForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
     fruiting_body_count: '' as string | number,
     height_cm: '' as string | number,
+    width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
     notes: '',
 });
@@ -513,6 +522,7 @@ function openMeasurementModal(cycle: GrowingCycle) {
         observed_date: new Date().toISOString().split('T')[0],
         fruiting_body_count: '',
         height_cm: '',
+        width_cm: '',
         cap_diameter_cm: '',
         notes: '',
     };
@@ -547,6 +557,10 @@ async function submitMeasurement() {
                 String(measurementForm.value.height_cm).trim() !== ''
                     ? Number(measurementForm.value.height_cm)
                     : null,
+            width_cm:
+                String(measurementForm.value.width_cm).trim() !== ''
+                    ? Number(measurementForm.value.width_cm)
+                    : null,
             cap_diameter_cm:
                 String(measurementForm.value.cap_diameter_cm).trim() !== ''
                     ? Number(measurementForm.value.cap_diameter_cm)
@@ -565,7 +579,7 @@ async function submitMeasurement() {
 
 // ── Cycle Comparison Modal ─────────────────────────────────────────────────────
 type CompareTab = 'harvest' | 'climate';
-type HarvestMetricKey = 'bodies' | 'height' | 'cap';
+type HarvestMetricKey = 'bodies' | 'height' | 'width' | 'cap';
 type ClimateMetricKey = 'temperature' | 'humidity' | 'soil_moisture' | 'co2';
 
 const MAX_COMPARE_CYCLES = 10;
@@ -581,6 +595,7 @@ let compareRequestId = 0;
 const selectedHarvestMetrics = ref<Record<HarvestMetricKey, boolean>>({
     bodies: true,
     height: true,
+    width: true,
     cap: true,
 });
 
@@ -598,6 +613,7 @@ const HARVEST_METRIC_OPTIONS: {
 }[] = [
     { key: 'bodies', label: 'Fruiting Bodies', dotClass: 'bg-emerald-500' },
     { key: 'height', label: 'Avg Height (cm)', dotClass: 'bg-blue-500' },
+    { key: 'width', label: 'Avg Width (cm)', dotClass: 'bg-cyan-500' },
     { key: 'cap', label: 'Avg Cap Size (cm)', dotClass: 'bg-amber-500' },
 ];
 
@@ -820,6 +836,19 @@ const activeBarSeries = computed<BarSeriesDescriptor[]>(() => {
             });
         }
 
+        if (selectedHarvestMetrics.value.width) {
+            items.push({
+                name: 'Avg Width',
+                color: '#06b6d4',
+                axisGroup: 'right',
+                unit: 'cm',
+                decimals: 1,
+                data: comparedCycles.value.map(
+                    (c) => c.harvest.avg_width_cm ?? 0,
+                ),
+            });
+        }
+
         if (selectedHarvestMetrics.value.cap) {
             items.push({
                 name: 'Avg Cap Size',
@@ -891,7 +920,7 @@ const compareChartSeries = computed(() =>
 
 const compareChartKey = computed(() =>
     compareTab.value === 'harvest'
-        ? `h-${selectedHarvestMetrics.value.bodies}-${selectedHarvestMetrics.value.height}-${selectedHarvestMetrics.value.cap}`
+        ? `h-${selectedHarvestMetrics.value.bodies}-${selectedHarvestMetrics.value.height}-${selectedHarvestMetrics.value.width}-${selectedHarvestMetrics.value.cap}`
         : `c-${selectedClimateMetrics.value.temperature}-${selectedClimateMetrics.value.humidity}-${selectedClimateMetrics.value.soil_moisture}-${selectedClimateMetrics.value.co2}`,
 );
 
@@ -1844,7 +1873,7 @@ function formatDate(d: string | null) {
             @click.self="closeMeasurementModal"
         >
             <div
-                class="w-full max-w-md overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
+                class="w-full max-w-lg overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
             >
                 <div
                     class="flex items-center justify-between border-b border-border/50 px-6 py-4"
@@ -1903,7 +1932,7 @@ function formatDate(d: string | null) {
                         />
                     </div>
 
-                    <div class="grid grid-cols-2 gap-3">
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                         <div>
                             <label
                                 class="mb-1.5 block text-xs font-medium text-muted-foreground"
@@ -1916,6 +1945,21 @@ function formatDate(d: string | null) {
                                 step="0.1"
                                 min="0"
                                 placeholder="e.g., 8.5"
+                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label
+                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                            >
+                                Avg Width (cm)
+                            </label>
+                            <input
+                                v-model="measurementForm.width_cm"
+                                type="number"
+                                step="0.1"
+                                min="0"
+                                placeholder="e.g., 5.0"
                                 class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                             />
                         </div>
@@ -1983,7 +2027,7 @@ function formatDate(d: string | null) {
             @click.self="closeEndModal"
         >
             <div
-                class="w-full max-w-md overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
+                class="w-full max-w-lg overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
             >
                 <div
                     class="flex items-center justify-between border-b border-border/50 px-6 py-4"
@@ -2070,7 +2114,7 @@ function formatDate(d: string | null) {
                             />
                         </div>
 
-                        <div class="grid grid-cols-2 gap-3">
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
                             <div>
                                 <label
                                     class="mb-1 block text-xs font-medium text-muted-foreground"
@@ -2083,6 +2127,21 @@ function formatDate(d: string | null) {
                                     step="0.1"
                                     min="0"
                                     placeholder="e.g., 8.5"
+                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                >
+                                    Avg Width (cm)
+                                </label>
+                                <input
+                                    v-model="endHarvestForm.width_cm"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="e.g., 5.0"
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
@@ -2487,6 +2546,11 @@ function formatDate(d: string | null) {
                                         <th
                                             class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
                                         >
+                                            Avg Width
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
+                                        >
                                             Avg Cap Size
                                         </th>
                                     </tr>
@@ -2556,6 +2620,16 @@ function formatDate(d: string | null) {
                                                 row.harvest.avg_height_cm !==
                                                 null
                                                     ? `${row.harvest.avg_height_cm} cm`
+                                                    : '—'
+                                            }}
+                                        </td>
+                                        <td
+                                            class="px-4 py-3 text-right font-mono whitespace-nowrap"
+                                        >
+                                            {{
+                                                row.harvest.avg_width_cm !==
+                                                null
+                                                    ? `${row.harvest.avg_width_cm} cm`
                                                     : '—'
                                             }}
                                         </td>

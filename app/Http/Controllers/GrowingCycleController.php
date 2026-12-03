@@ -80,6 +80,7 @@ class GrowingCycleController extends Controller
                 COUNT(*) as records_count,
                 SUM(fruiting_body_count) as total_fruiting_bodies,
                 ROUND(AVG(height_cm), 1) as avg_height_cm,
+                ROUND(AVG(width_cm), 1) as avg_width_cm,
                 ROUND(AVG(cap_diameter_cm), 1) as avg_cap_diameter_cm')
             ->groupBy('growing_cycle_id')
             ->get()
@@ -124,6 +125,7 @@ class GrowingCycleController extends Controller
                     'records_count' => $harvest ? (int) $harvest->records_count : 0,
                     'total_fruiting_bodies' => $harvest?->total_fruiting_bodies !== null ? (int) $harvest->total_fruiting_bodies : null,
                     'avg_height_cm' => $harvest?->avg_height_cm !== null ? (float) $harvest->avg_height_cm : null,
+                    'avg_width_cm' => $harvest?->avg_width_cm !== null ? (float) $harvest->avg_width_cm : null,
                     'avg_cap_diameter_cm' => $harvest?->avg_cap_diameter_cm !== null ? (float) $harvest->avg_cap_diameter_cm : null,
                 ],
             ];
@@ -210,7 +212,7 @@ class GrowingCycleController extends Controller
                 ->orderByDesc('id')
                 ->get([
                     'id', 'growing_cycle_id', 'user_id', 'observed_date',
-                    'flush_number', 'weight_g', 'height_cm', 'cap_diameter_cm',
+                    'flush_number', 'weight_g', 'height_cm', 'width_cm', 'cap_diameter_cm',
                     'fruiting_body_count', 'notes',
                 ])),
 
@@ -263,12 +265,14 @@ class GrowingCycleController extends Controller
             'observed_date' => ['nullable', 'date'],
             'fruiting_body_count' => ['nullable', 'integer', 'min:0'],
             'height_cm' => ['nullable', 'numeric', 'min:0'],
+            'width_cm' => ['nullable', 'numeric', 'min:0'],
             'cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
             'harvest_notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $hasHarvestData = ($data['fruiting_body_count'] ?? null) !== null
             || ($data['height_cm'] ?? null) !== null
+            || ($data['width_cm'] ?? null) !== null
             || ($data['cap_diameter_cm'] ?? null) !== null
             || trim((string) ($data['harvest_notes'] ?? '')) !== '';
 
@@ -280,6 +284,7 @@ class GrowingCycleController extends Controller
                 'flush_number' => 1,
                 'fruiting_body_count' => $data['fruiting_body_count'] ?? null,
                 'height_cm' => $data['height_cm'] ?? null,
+                'width_cm' => $data['width_cm'] ?? null,
                 'cap_diameter_cm' => $data['cap_diameter_cm'] ?? null,
                 'notes' => $data['harvest_notes'] ?? null,
             ]);

@@ -183,6 +183,7 @@ export interface MushroomMeasurement {
     flush_number: number;
     weight_g: number | null;
     height_cm: number | null;
+    width_cm: number | null;
     cap_diameter_cm: number | null;
     fruiting_body_count: number | null;
     notes: string | null;

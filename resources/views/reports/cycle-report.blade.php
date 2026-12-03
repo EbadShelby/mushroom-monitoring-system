@@ -138,6 +138,7 @@
             <tr>
                 <th>Harvest Date</th>
                 <th>Avg Height (cm)</th>
+                <th>Avg Width (cm)</th>
                 <th>Cap Diam. (cm)</th>
                 <th>Fruiting Bodies</th>
                 <th>Recorded By</th>
@@ -149,6 +150,7 @@
             <tr>
                 <td>{{ \Carbon\Carbon::parse($m->observed_date)->format('M d, Y') }}</td>
                 <td>{{ $m->height_cm ?? '—' }}</td>
+                <td>{{ $m->width_cm ?? '—' }}</td>
                 <td>{{ $m->cap_diameter_cm ?? '—' }}</td>
                 <td>{{ $m->fruiting_body_count ?? '—' }}</td>
                 <td>{{ $m->user?->name ?? '—' }}</td>

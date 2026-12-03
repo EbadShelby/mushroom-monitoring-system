@@ -202,6 +202,7 @@ const showMeasureModal = ref(false);
 const measureForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
     height_cm: '',
+    width_cm: '',
     cap_diameter_cm: '',
     fruiting_body_count: '',
     notes: '',
@@ -223,6 +224,7 @@ async function saveMeasurement() {
         measureForm.value = {
             observed_date: new Date().toISOString().split('T')[0],
             height_cm: '',
+            width_cm: '',
             cap_diameter_cm: '',
             fruiting_body_count: '',
             notes: '',
@@ -672,6 +674,11 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
                             >
+                                Avg Width (cm)
+                            </th>
+                            <th
+                                class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
+                            >
                                 Cap Diam. (cm)
                             </th>
                             <th
@@ -707,6 +714,11 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
                             >
                                 {{ m.height_cm ?? '—' }}
+                            </td>
+                            <td
+                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                            >
+                                {{ m.width_cm ?? '—' }}
                             </td>
                             <td
                                 class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
@@ -845,7 +857,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                 @click.self="showMeasureModal = false"
             >
                 <div
-                    class="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-border/50 bg-muted/30 shadow-2xl dark:border-border dark:border-slate-700/50 dark:bg-slate-900"
+                    class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border/50 bg-muted/30 shadow-2xl dark:border-border dark:border-slate-700/50 dark:bg-slate-900"
                 >
                     <div
                         class="flex items-center justify-between border-b border-border/50 px-6 py-4 dark:border-border dark:border-slate-700/50"
@@ -896,7 +908,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 />
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
                             <div>
                                 <label
                                     class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
@@ -904,6 +916,20 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 >
                                 <input
                                     v-model="measureForm.height_cm"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="0.0"
+                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                    >Avg Width (cm)</label
+                                >
+                                <input
+                                    v-model="measureForm.width_cm"
                                     type="number"
                                     step="0.1"
                                     min="0"
