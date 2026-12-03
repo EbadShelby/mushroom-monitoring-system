@@ -82,6 +82,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         // Measurement Management
         Route::post('api/measurements', [MeasurementController::class, 'store'])->name('measurements.store');
+        Route::put('api/measurements/{mushroomMeasurement}', [MeasurementController::class, 'update'])->name('measurements.update');
         Route::delete('api/measurements/{mushroomMeasurement}', [MeasurementController::class, 'destroy'])->name('measurements.destroy');
     });
 

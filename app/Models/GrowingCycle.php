@@ -70,6 +70,21 @@ class GrowingCycle extends Model
     }
 
     /**
+     * Total number of fruiting bags configured for this cycle.
+     */
+    public function totalBags(): int
+    {
+        if (empty($this->fruiting_bags)) {
+            return 0;
+        }
+
+        return array_sum(array_map(
+            static fn (array $bag): int => (int) ($bag['count'] ?? 0),
+            $this->fruiting_bags,
+        ));
+    }
+
+    /**
      * Number of days elapsed in this cycle (1-indexed, minimum 1).
      */
     public function dayCount(): int

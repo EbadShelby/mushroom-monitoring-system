@@ -1,11 +1,13 @@
 <?php
 
 use App\Models\ActuatorLog;
+use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Models\MushroomMeasurement;
 use App\Models\SensorReading;
 use App\Models\Setting;
 use App\Models\User;
+use Inertia\Testing\AssertableInertia as Assert;
 
 test('authorized user can create growing cycle with single common substrate', function () {
     $user = User::factory()->create(['role' => 'faculty']);
@@ -405,6 +407,7 @@ test('completing a growing cycle can optionally record harvest measurements in o
     $this->actingAs($user)
         ->postJson("/api/cycles/{$cycle->id}/end", [
             'fruiting_body_count' => 135,
+            'bags_harvested' => 9,
             'height_cm' => 8.4,
             'width_cm' => 5.3,
             'cap_diameter_cm' => 6.1,
@@ -416,6 +419,7 @@ test('completing a growing cycle can optionally record harvest measurements in o
     $measurement = MushroomMeasurement::where('growing_cycle_id', $cycle->id)->first();
     expect($measurement)->not->toBeNull()
         ->and($measurement->fruiting_body_count)->toBe(135)
+        ->and($measurement->bags_harvested)->toBe(9)
         ->and((float) $measurement->height_cm)->toBe(8.4)
         ->and((float) $measurement->width_cm)->toBe(5.3)
         ->and((float) $measurement->cap_diameter_cm)->toBe(6.1)
@@ -470,6 +474,7 @@ test('authenticated user can compare growing cycles by averages, breaches, and h
     $cycleA = GrowingCycle::create([
         'name' => 'Batch Alpha',
         'mushroom_variety' => 'Gray Oyster Mushroom',
+        'fruiting_bags' => [['variety' => 'Gray Oyster Mushroom', 'count' => 10]],
         'substrate_type' => 'Sawdust',
         'start_date' => '2026-10-01',
         'end_date' => '2026-10-05',
@@ -512,11 +517,25 @@ test('authenticated user can compare growing cycles by averages, breaches, and h
     MushroomMeasurement::create([
         'growing_cycle_id' => $cycleA->id,
         'user_id' => $student->id,
+        'observed_date' => '2026-10-03',
+        'flush_number' => 1,
+        'height_cm' => 6.0,
+        'width_cm' => 4.0,
+        'cap_diameter_cm' => 5.0,
+        'fruiting_body_count' => 10,
+        'bags_harvested' => 1,
+    ]);
+
+    MushroomMeasurement::create([
+        'growing_cycle_id' => $cycleA->id,
+        'user_id' => $student->id,
         'observed_date' => '2026-10-05',
-        'height_cm' => 9.5,
-        'width_cm' => 5.8,
-        'cap_diameter_cm' => 7.2,
-        'fruiting_body_count' => 140,
+        'flush_number' => 2,
+        'height_cm' => 10.0,
+        'width_cm' => 6.0,
+        'cap_diameter_cm' => 7.0,
+        'fruiting_body_count' => 90,
+        'bags_harvested' => 2,
     ]);
 
     $this->actingAs($student)
@@ -527,13 +546,23 @@ test('authenticated user can compare growing cycles by averages, breaches, and h
         ->assertJsonPath('cycles.0.averages.temperature', 28)
         ->assertJsonPath('cycles.0.averages.humidity', 84)
         ->assertJsonPath('cycles.0.breaches.total', 0)
-        ->assertJsonPath('cycles.0.harvest.total_fruiting_bodies', 140)
+        ->assertJsonPath('cycles.0.harvest.total_fruiting_bodies', 100)
+        ->assertJsonPath('cycles.0.harvest.total_bags_harvested', 3)
+        ->assertJsonPath('cycles.0.harvest.total_bags', 10)
+        ->assertJsonPath('cycles.0.harvest.flush_progress', [
+            ['flush_number' => 1, 'bags_harvested' => 1],
+            ['flush_number' => 2, 'bags_harvested' => 2],
+        ])
+        ->assertJsonPath('cycles.0.harvest.avg_height_cm', 9.6)
         ->assertJsonPath('cycles.0.harvest.avg_width_cm', 5.8)
+        ->assertJsonPath('cycles.0.harvest.avg_cap_diameter_cm', 6.8)
         ->assertJsonPath('cycles.1.name', 'Batch Beta')
         ->assertJsonPath('cycles.1.breaches.temperature', 1)
         ->assertJsonPath('cycles.1.breaches.humidity', 1)
         ->assertJsonPath('cycles.1.breaches.total', 2)
         ->assertJsonPath('cycles.1.harvest.records_count', 0)
+        ->assertJsonPath('cycles.1.harvest.total_bags_harvested', null)
+        ->assertJsonPath('cycles.1.harvest.flush_progress', [])
         ->assertJsonPath('cycles.1.harvest.avg_width_cm', null);
 });
 
@@ -735,4 +764,52 @@ test('authenticated user can download a growing cycle pdf report', function () {
         ->assertHeader('content-type', 'application/pdf');
 
     expect($response->getContent())->toStartWith('%PDF-');
+});
+
+test('growing cycle detail orders snapshots newest first matching growth camera view', function () {
+    $user = User::factory()->create(['role' => 'faculty']);
+
+    $cycle = GrowingCycle::create([
+        'name' => 'Snapshot Order Batch',
+        'mushroom_variety' => 'Gray Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => '2026-12-01',
+        'status' => 'active',
+    ]);
+
+    $first = CameraSnapshot::create([
+        'growing_cycle_id' => $cycle->id,
+        'file_path' => 'snapshots/first.jpg',
+        'file_name' => 'first.jpg',
+        'flush_number' => 1,
+        'captured_date' => '2026-12-02',
+    ]);
+
+    $second = CameraSnapshot::create([
+        'growing_cycle_id' => $cycle->id,
+        'file_path' => 'snapshots/second.jpg',
+        'file_name' => 'second.jpg',
+        'flush_number' => 1,
+        'captured_date' => '2026-12-02',
+    ]);
+
+    $third = CameraSnapshot::create([
+        'growing_cycle_id' => $cycle->id,
+        'file_path' => 'snapshots/third.jpg',
+        'file_name' => 'third.jpg',
+        'flush_number' => 1,
+        'captured_date' => '2026-12-03',
+    ]);
+
+    $this->actingAs($user)
+        ->get(route('cycles.show', $cycle))
+        ->assertSuccessful()
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('cycles/Show')
+            ->loadDeferredProps(fn (Assert $reload) => $reload
+                ->where('snapshots.0.id', $third->id)
+                ->where('snapshots.1.id', $second->id)
+                ->where('snapshots.2.id', $first->id)
+            )
+        );
 });

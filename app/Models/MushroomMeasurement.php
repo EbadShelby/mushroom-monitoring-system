@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property float|null $width_cm
  * @property float|null $cap_diameter_cm
  * @property int|null $fruiting_body_count
+ * @property int|null $bags_harvested
  * @property string|null $photo_path
  * @property string|null $notes
  */
@@ -34,6 +35,7 @@ class MushroomMeasurement extends Model
         'width_cm',
         'cap_diameter_cm',
         'fruiting_body_count',
+        'bags_harvested',
         'photo_path',
         'notes',
     ];

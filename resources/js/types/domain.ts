@@ -3,6 +3,11 @@ export interface FruitingBag {
     count: number;
 }
 
+export interface FlushProgress {
+    flush_number: number;
+    bags_harvested: number;
+}
+
 export interface GrowingCycle {
     id: number;
     name: string;
@@ -15,6 +20,8 @@ export interface GrowingCycle {
     notes: string | null;
     day_count?: number;
     measurements_count?: number;
+    measurements_sum_bags_harvested?: number | string | null;
+    flush_progress?: FlushProgress[];
     created_at?: string;
     updated_at?: string;
 }
@@ -186,6 +193,7 @@ export interface MushroomMeasurement {
     width_cm: number | null;
     cap_diameter_cm: number | null;
     fruiting_body_count: number | null;
+    bags_harvested: number | null;
     notes: string | null;
 }
 

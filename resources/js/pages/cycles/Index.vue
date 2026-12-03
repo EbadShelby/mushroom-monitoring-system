@@ -25,6 +25,7 @@ import { ref, computed, nextTick, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import VueApexCharts from 'vue3-apexcharts';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import HarvestPinCalculator from '@/components/HarvestPinCalculator.vue';
 import PaginationBar from '@/components/PaginationBar.vue';
 import {
     DropdownMenu,
@@ -34,7 +35,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import * as cyclesApi from '@/routes/cycles';
-import type { GrowingCycle, Paginated } from '@/types';
+import type { FlushProgress, GrowingCycle, Paginated } from '@/types';
 
 defineOptions({
     layout: {
@@ -79,6 +80,9 @@ interface ComparedCycle {
     harvest: {
         records_count: number;
         total_fruiting_bodies: number | null;
+        total_bags_harvested: number | null;
+        total_bags: number;
+        flush_progress: FlushProgress[];
         avg_height_cm: number | null;
         avg_width_cm: number | null;
         avg_cap_diameter_cm: number | null;
@@ -383,12 +387,65 @@ async function submitCycle() {
 }
 
 // ── End / Cancel cycle ─────────────────────────────────────────────────────────
+function getTotalBags(cycle: GrowingCycle | null): number {
+    if (!cycle?.fruiting_bags?.length) {
+        return 0;
+    }
+
+    return cycle.fruiting_bags.reduce(
+        (sum, bag) => sum + Number(bag.count || 0),
+        0,
+    );
+}
+
+function getFlushProgress(cycle: GrowingCycle): FlushProgress[] {
+    return cycle.flush_progress ?? [];
+}
+
+function getSuggestedNextFlush(cycle: GrowingCycle): number {
+    const flushes = getFlushProgress(cycle);
+
+    if (flushes.length === 0) {
+        return 1;
+    }
+
+    const latest = flushes[flushes.length - 1];
+    const totalBags = getTotalBags(cycle);
+
+    if (totalBags > 0 && latest.bags_harvested >= totalBags) {
+        return Math.min(20, latest.flush_number + 1);
+    }
+
+    return latest.flush_number;
+}
+
+function getRemainingBagsForFlush(
+    cycle: GrowingCycle,
+    flushNumber: number,
+): number {
+    const totalBags = getTotalBags(cycle);
+
+    if (totalBags <= 0) {
+        return 0;
+    }
+
+    const existing =
+        getFlushProgress(cycle).find((f) => f.flush_number === flushNumber)
+            ?.bags_harvested ?? 0;
+
+    return Math.max(0, totalBags - existing);
+}
+
+const FLUSH_OPTIONS = [1, 2, 3, 4, 5, 6];
+
 const actioning = ref<number | null>(null);
 const pendingCancelCycle = ref<GrowingCycle | null>(null);
 const endingCycle = ref<GrowingCycle | null>(null);
 const endHarvestForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
+    flush_number: 1,
     fruiting_body_count: '' as string | number,
+    bags_harvested: '' as string | number,
     height_cm: '' as string | number,
     width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
@@ -398,6 +455,7 @@ const endHarvestForm = ref({
 const hasEndHarvestInput = computed(
     () =>
         String(endHarvestForm.value.fruiting_body_count).trim() !== '' ||
+        String(endHarvestForm.value.bags_harvested).trim() !== '' ||
         String(endHarvestForm.value.height_cm).trim() !== '' ||
         String(endHarvestForm.value.width_cm).trim() !== '' ||
         String(endHarvestForm.value.cap_diameter_cm).trim() !== '' ||
@@ -408,7 +466,9 @@ function endCycle(cycle: GrowingCycle) {
     endingCycle.value = cycle;
     endHarvestForm.value = {
         observed_date: new Date().toISOString().split('T')[0],
+        flush_number: getSuggestedNextFlush(cycle),
         fruiting_body_count: '',
+        bags_harvested: '',
         height_cm: '',
         width_cm: '',
         cap_diameter_cm: '',
@@ -437,10 +497,15 @@ async function confirmEndCycle() {
         const payload = hasEndHarvestInput.value
             ? {
                   observed_date: endHarvestForm.value.observed_date,
+                  flush_number: Number(endHarvestForm.value.flush_number) || 1,
                   fruiting_body_count:
                       String(endHarvestForm.value.fruiting_body_count).trim() !==
                       ''
                           ? Number(endHarvestForm.value.fruiting_body_count)
+                          : null,
+                  bags_harvested:
+                      String(endHarvestForm.value.bags_harvested).trim() !== ''
+                          ? Number(endHarvestForm.value.bags_harvested)
                           : null,
                   height_cm:
                       String(endHarvestForm.value.height_cm).trim() !== ''
@@ -509,7 +574,9 @@ const measuringCycle = ref<GrowingCycle | null>(null);
 const savingMeasurement = ref(false);
 const measurementForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
+    flush_number: 1,
     fruiting_body_count: '' as string | number,
+    bags_harvested: '' as string | number,
     height_cm: '' as string | number,
     width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
@@ -520,7 +587,9 @@ function openMeasurementModal(cycle: GrowingCycle) {
     measuringCycle.value = cycle;
     measurementForm.value = {
         observed_date: new Date().toISOString().split('T')[0],
+        flush_number: getSuggestedNextFlush(cycle),
         fruiting_body_count: '',
+        bags_harvested: '',
         height_cm: '',
         width_cm: '',
         cap_diameter_cm: '',
@@ -549,9 +618,14 @@ async function submitMeasurement() {
         await axios.post('/api/measurements', {
             growing_cycle_id: cycle.id,
             observed_date: measurementForm.value.observed_date,
+            flush_number: Number(measurementForm.value.flush_number) || 1,
             fruiting_body_count:
                 String(measurementForm.value.fruiting_body_count).trim() !== ''
                     ? Number(measurementForm.value.fruiting_body_count)
+                    : null,
+            bags_harvested:
+                String(measurementForm.value.bags_harvested).trim() !== ''
+                    ? Number(measurementForm.value.bags_harvested)
                     : null,
             height_cm:
                 String(measurementForm.value.height_cm).trim() !== ''
@@ -612,9 +686,9 @@ const HARVEST_METRIC_OPTIONS: {
     dotClass: string;
 }[] = [
     { key: 'bodies', label: 'Fruiting Bodies', dotClass: 'bg-emerald-500' },
-    { key: 'height', label: 'Avg Height (cm)', dotClass: 'bg-blue-500' },
-    { key: 'width', label: 'Avg Width (cm)', dotClass: 'bg-cyan-500' },
-    { key: 'cap', label: 'Avg Cap Size (cm)', dotClass: 'bg-amber-500' },
+    { key: 'height', label: 'Avg Stem Length (cm)', dotClass: 'bg-blue-500' },
+    { key: 'width', label: 'Avg Stem Width (cm)', dotClass: 'bg-cyan-500' },
+    { key: 'cap', label: 'Avg Cap Diameter (cm)', dotClass: 'bg-amber-500' },
 ];
 
 const CLIMATE_METRIC_OPTIONS: {
@@ -825,7 +899,7 @@ const activeBarSeries = computed<BarSeriesDescriptor[]>(() => {
 
         if (selectedHarvestMetrics.value.height) {
             items.push({
-                name: 'Avg Height',
+                name: 'Avg Stem Length',
                 color: '#3b82f6',
                 axisGroup: 'right',
                 unit: 'cm',
@@ -838,7 +912,7 @@ const activeBarSeries = computed<BarSeriesDescriptor[]>(() => {
 
         if (selectedHarvestMetrics.value.width) {
             items.push({
-                name: 'Avg Width',
+                name: 'Avg Stem Width',
                 color: '#06b6d4',
                 axisGroup: 'right',
                 unit: 'cm',
@@ -851,7 +925,7 @@ const activeBarSeries = computed<BarSeriesDescriptor[]>(() => {
 
         if (selectedHarvestMetrics.value.cap) {
             items.push({
-                name: 'Avg Cap Size',
+                name: 'Avg Cap Diameter',
                 color: '#f59e0b',
                 axisGroup: 'right',
                 unit: 'cm',
@@ -1873,7 +1947,7 @@ function formatDate(d: string | null) {
             @click.self="closeMeasurementModal"
         >
             <div
-                class="w-full max-w-lg overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
+                class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border/50 bg-card shadow-2xl"
             >
                 <div
                     class="flex items-center justify-between border-b border-border/50 px-6 py-4"
@@ -1888,9 +1962,38 @@ function formatDate(d: string | null) {
                             <h3 class="text-base font-semibold text-foreground">
                                 Log Harvest Measurement
                             </h3>
-                            <p class="text-xs text-muted-foreground">
-                                {{ measuringCycle.name }}
-                            </p>
+                            <div
+                                class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
+                            >
+                                <span>{{ measuringCycle.name }}</span>
+                                <template
+                                    v-if="getTotalBags(measuringCycle) > 0"
+                                >
+                                    <span
+                                        v-if="
+                                            getFlushProgress(measuringCycle)
+                                                .length === 0
+                                        "
+                                        class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                    >
+                                        F1: 0/{{ getTotalBags(measuringCycle) }}
+                                        bags
+                                    </span>
+                                    <span
+                                        v-for="fp in getFlushProgress(
+                                            measuringCycle,
+                                        )"
+                                        :key="fp.flush_number"
+                                        class="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                                    >
+                                        F{{ fp.flush_number }}:
+                                        {{ fp.bags_harvested }}/{{
+                                            getTotalBags(measuringCycle)
+                                        }}
+                                        bags
+                                    </span>
+                                </template>
+                            </div>
                         </div>
                     </div>
                     <button
@@ -1903,81 +2006,143 @@ function formatDate(d: string | null) {
                 </div>
 
                 <form class="space-y-4 p-6" @submit.prevent="submitMeasurement">
-                    <div>
-                        <label
-                            class="mb-1.5 block text-xs font-medium text-muted-foreground"
-                        >
-                            Harvest Date *
-                        </label>
-                        <input
-                            v-model="measurementForm.observed_date"
-                            type="date"
-                            required
-                            class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                        />
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                            <label
+                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                            >
+                                Harvest Date *
+                            </label>
+                            <input
+                                v-model="measurementForm.observed_date"
+                                type="date"
+                                required
+                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label
+                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                            >
+                                Flush #
+                            </label>
+                            <select
+                                v-model.number="measurementForm.flush_number"
+                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                            >
+                                <option
+                                    v-for="num in FLUSH_OPTIONS"
+                                    :key="num"
+                                    :value="num"
+                                >
+                                    Flush {{ num }}
+                                </option>
+                            </select>
+                        </div>
                     </div>
 
-                    <div>
-                        <label
-                            class="mb-1.5 block text-xs font-medium text-muted-foreground"
-                        >
-                            Fruiting Bodies (count)
-                        </label>
-                        <input
-                            v-model="measurementForm.fruiting_body_count"
-                            type="number"
-                            min="0"
-                            placeholder="e.g., 120"
-                            class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                        />
+                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div>
+                            <label
+                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                            >
+                                Bags Harvested
+                            </label>
+                            <input
+                                v-model="measurementForm.bags_harvested"
+                                type="number"
+                                min="1"
+                                placeholder="e.g., 1"
+                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                            />
+                        </div>
+                        <div>
+                            <label
+                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                            >
+                                Fruiting Bodies (count)
+                            </label>
+                            <input
+                                v-model="measurementForm.fruiting_body_count"
+                                type="number"
+                                min="0"
+                                placeholder="e.g., 120"
+                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                            />
+                        </div>
                     </div>
 
-                    <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                        <div>
-                            <label
-                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
-                            >
-                                Avg Height (cm)
-                            </label>
-                            <input
-                                v-model="measurementForm.height_cm"
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                placeholder="e.g., 8.5"
-                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                            />
+                    <HarvestPinCalculator
+                        :fruiting-body-count="
+                            measurementForm.fruiting_body_count
+                        "
+                        @update:averages="
+                            (avgs) => {
+                                measurementForm.height_cm = avgs.height_cm;
+                                measurementForm.width_cm = avgs.width_cm;
+                                measurementForm.cap_diameter_cm =
+                                    avgs.cap_diameter_cm;
+                            }
+                        "
+                        @apply-count="
+                            (count) => {
+                                measurementForm.fruiting_body_count = count;
+                            }
+                        "
+                    />
+
+                    <div>
+                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                                >
+                                    Avg Stem Length (cm)
+                                </label>
+                                <input
+                                    v-model="measurementForm.height_cm"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="e.g., 5.5"
+                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                                >
+                                    Avg Stem Width (cm)
+                                </label>
+                                <input
+                                    v-model="measurementForm.width_cm"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="e.g., 1.2"
+                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-xs font-medium text-muted-foreground"
+                                >
+                                    Avg Cap Diameter (cm)
+                                </label>
+                                <input
+                                    v-model="measurementForm.cap_diameter_cm"
+                                    type="number"
+                                    step="0.1"
+                                    min="0"
+                                    placeholder="e.g., 6.0"
+                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                />
+                            </div>
                         </div>
-                        <div>
-                            <label
-                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
-                            >
-                                Avg Width (cm)
-                            </label>
-                            <input
-                                v-model="measurementForm.width_cm"
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                placeholder="e.g., 5.0"
-                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                            />
-                        </div>
-                        <div>
-                            <label
-                                class="mb-1.5 block text-xs font-medium text-muted-foreground"
-                            >
-                                Avg Cap Size (cm)
-                            </label>
-                            <input
-                                v-model="measurementForm.cap_diameter_cm"
-                                type="number"
-                                step="0.1"
-                                min="0"
-                                placeholder="e.g., 6.0"
-                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                            />
-                        </div>
+                        <p class="mt-1.5 text-[11px] text-muted-foreground">
+                            Stem: base to cap &amp; mid-stem thickness · Cap:
+                            widest side-to-side span (avg of 3–5 mature caps).
+                        </p>
                     </div>
 
                     <div>
@@ -2027,7 +2192,7 @@ function formatDate(d: string | null) {
             @click.self="closeEndModal"
         >
             <div
-                class="w-full max-w-lg overflow-hidden rounded-2xl border border-border/50 bg-card shadow-2xl"
+                class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border/50 bg-card shadow-2xl"
             >
                 <div
                     class="flex items-center justify-between border-b border-border/50 px-6 py-4"
@@ -2072,46 +2237,51 @@ function formatDate(d: string | null) {
                     >
                         <CheckCircle2 class="h-4 w-4 shrink-0" />
                         <span>
-                            Harvest measurements already logged ({{
-                                endingCycle.measurements_count
-                            }}
+                            Harvest measurements logged so far:
+                            {{ endingCycle.measurements_count }}
                             {{
                                 endingCycle.measurements_count === 1
                                     ? 'record'
                                     : 'records'
-                            }}).
+                            }}<template
+                                v-if="
+                                    getTotalBags(endingCycle) > 0 &&
+                                    getFlushProgress(endingCycle).length > 0
+                                "
+                            >
+                                ({{
+                                    getFlushProgress(endingCycle)
+                                        .map(
+                                            (fp) =>
+                                                `F${fp.flush_number}: ${fp.bags_harvested}/${getTotalBags(endingCycle)}`,
+                                        )
+                                        .join(' · ')
+                                }}
+                                bags)</template
+                            >.
                         </span>
                     </div>
 
                     <div
-                        v-else
                         class="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-4"
                     >
                         <div>
                             <p
                                 class="text-xs font-semibold tracking-wider text-foreground uppercase"
                             >
-                                Log Harvest Results (Optional)
+                                {{
+                                    (endingCycle.measurements_count ?? 0) > 0
+                                        ? 'Log Final Harvest (Optional)'
+                                        : 'Log Harvest Results (Optional)'
+                                }}
                             </p>
                             <p class="mt-0.5 text-xs text-muted-foreground">
-                                Record your harvest now or leave blank to log it
-                                later.
+                                {{
+                                    (endingCycle.measurements_count ?? 0) > 0
+                                        ? 'Add any remaining bags harvested now or leave blank to finish.'
+                                        : 'Record your harvest now or leave blank to log it later.'
+                                }}
                             </p>
-                        </div>
-
-                        <div>
-                            <label
-                                class="mb-1 block text-xs font-medium text-muted-foreground"
-                            >
-                                Fruiting Bodies (count)
-                            </label>
-                            <input
-                                v-model="endHarvestForm.fruiting_body_count"
-                                type="number"
-                                min="0"
-                                placeholder="e.g., 120"
-                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                            />
                         </div>
 
                         <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
@@ -2119,14 +2289,39 @@ function formatDate(d: string | null) {
                                 <label
                                     class="mb-1 block text-xs font-medium text-muted-foreground"
                                 >
-                                    Avg Height (cm)
+                                    Flush #
+                                </label>
+                                <select
+                                    v-model.number="endHarvestForm.flush_number"
+                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                >
+                                    <option
+                                        v-for="num in FLUSH_OPTIONS"
+                                        :key="num"
+                                        :value="num"
+                                    >
+                                        Flush {{ num }}
+                                    </option>
+                                </select>
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1 block text-xs font-medium text-muted-foreground"
+                                >
+                                    Bags Harvested
                                 </label>
                                 <input
-                                    v-model="endHarvestForm.height_cm"
+                                    v-model="endHarvestForm.bags_harvested"
                                     type="number"
-                                    step="0.1"
-                                    min="0"
-                                    placeholder="e.g., 8.5"
+                                    min="1"
+                                    :placeholder="
+                                        getRemainingBagsForFlush(
+                                            endingCycle,
+                                            endHarvestForm.flush_number,
+                                        ) > 0
+                                            ? `e.g., ${getRemainingBagsForFlush(endingCycle, endHarvestForm.flush_number)}`
+                                            : 'e.g., 1'
+                                    "
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
@@ -2134,32 +2329,89 @@ function formatDate(d: string | null) {
                                 <label
                                     class="mb-1 block text-xs font-medium text-muted-foreground"
                                 >
-                                    Avg Width (cm)
+                                    Fruiting Bodies
                                 </label>
                                 <input
-                                    v-model="endHarvestForm.width_cm"
+                                    v-model="endHarvestForm.fruiting_body_count"
                                     type="number"
-                                    step="0.1"
                                     min="0"
-                                    placeholder="e.g., 5.0"
+                                    placeholder="e.g., 120"
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
-                            <div>
-                                <label
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    Avg Cap Size (cm)
-                                </label>
-                                <input
-                                    v-model="endHarvestForm.cap_diameter_cm"
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    placeholder="e.g., 6.0"
-                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                />
+                        </div>
+
+                        <HarvestPinCalculator
+                            :fruiting-body-count="
+                                endHarvestForm.fruiting_body_count
+                            "
+                            @update:averages="
+                                (avgs) => {
+                                    endHarvestForm.height_cm = avgs.height_cm;
+                                    endHarvestForm.width_cm = avgs.width_cm;
+                                    endHarvestForm.cap_diameter_cm =
+                                        avgs.cap_diameter_cm;
+                                }
+                            "
+                            @apply-count="
+                                (count) => {
+                                    endHarvestForm.fruiting_body_count = count;
+                                }
+                            "
+                        />
+
+                        <div>
+                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                                <div>
+                                    <label
+                                        class="mb-1 block text-xs font-medium text-muted-foreground"
+                                    >
+                                        Avg Stem Length (cm)
+                                    </label>
+                                    <input
+                                        v-model="endHarvestForm.height_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 5.5"
+                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        class="mb-1 block text-xs font-medium text-muted-foreground"
+                                    >
+                                        Avg Stem Width (cm)
+                                    </label>
+                                    <input
+                                        v-model="endHarvestForm.width_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 1.2"
+                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        class="mb-1 block text-xs font-medium text-muted-foreground"
+                                    >
+                                        Avg Cap Diameter (cm)
+                                    </label>
+                                    <input
+                                        v-model="endHarvestForm.cap_diameter_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 6.0"
+                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
+                                    />
+                                </div>
                             </div>
+                            <p class="mt-1.5 text-[11px] text-muted-foreground">
+                                Stem: base to cap &amp; mid-stem thickness ·
+                                Cap: widest side-to-side span.
+                            </p>
                         </div>
 
                         <div>
@@ -2536,22 +2788,27 @@ function formatDate(d: string | null) {
                                         <th
                                             class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
                                         >
+                                            Bags
+                                        </th>
+                                        <th
+                                            class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
+                                        >
                                             Fruiting Bodies
                                         </th>
                                         <th
                                             class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
                                         >
-                                            Avg Height
+                                            Avg Stem Length
                                         </th>
                                         <th
                                             class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
                                         >
-                                            Avg Width
+                                            Avg Stem Width
                                         </th>
                                         <th
                                             class="px-4 py-3 text-right text-xs font-semibold tracking-wider whitespace-nowrap text-muted-foreground uppercase"
                                         >
-                                            Avg Cap Size
+                                            Avg Cap Diameter
                                         </th>
                                     </tr>
                                 </thead>
@@ -2592,6 +2849,35 @@ function formatDate(d: string | null) {
                                             class="px-4 py-3 text-right font-mono whitespace-nowrap text-muted-foreground"
                                         >
                                             {{ row.day_count }}d
+                                        </td>
+                                        <td
+                                            class="px-4 py-3 text-right font-mono whitespace-nowrap text-muted-foreground"
+                                        >
+                                            <template
+                                                v-if="
+                                                    row.harvest.flush_progress
+                                                        .length > 0
+                                                "
+                                            >
+                                                {{
+                                                    row.harvest.flush_progress
+                                                        .map((fp) =>
+                                                            row.harvest
+                                                                .total_bags > 0
+                                                                ? `F${fp.flush_number}: ${fp.bags_harvested}/${row.harvest.total_bags}`
+                                                                : `F${fp.flush_number}: ${fp.bags_harvested}`,
+                                                        )
+                                                        .join(' · ')
+                                                }}
+                                            </template>
+                                            <template
+                                                v-else-if="
+                                                    row.harvest.total_bags > 0
+                                                "
+                                            >
+                                                0/{{ row.harvest.total_bags }}
+                                            </template>
+                                            <template v-else>—</template>
                                         </td>
                                         <td
                                             class="px-4 py-3 text-right font-mono font-semibold whitespace-nowrap"

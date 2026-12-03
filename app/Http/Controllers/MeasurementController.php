@@ -14,16 +14,18 @@ class MeasurementController extends Controller
         $data = $request->validate([
             'growing_cycle_id' => ['required', 'integer', 'exists:growing_cycles,id'],
             'observed_date' => ['required', 'date'],
+            'flush_number' => ['nullable', 'integer', 'min:1', 'max:20'],
             'height_cm' => ['nullable', 'numeric', 'min:0'],
             'width_cm' => ['nullable', 'numeric', 'min:0'],
             'cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
             'fruiting_body_count' => ['nullable', 'integer', 'min:0'],
+            'bags_harvested' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'notes' => ['nullable', 'string', 'max:1000'],
         ]);
 
         $measurement = MushroomMeasurement::create([
             ...$data,
-            'flush_number' => 1,
+            'flush_number' => $data['flush_number'] ?? 1,
             'user_id' => $request->user()?->id,
         ]);
 
@@ -32,6 +34,30 @@ class MeasurementController extends Controller
         UserLog::record('Logged mushroom measurement', "Cycle #{$measurement->growing_cycle_id} ({$measurement->observed_date})");
 
         return response()->json(['success' => true, 'measurement' => $measurement]);
+    }
+
+    public function update(Request $request, MushroomMeasurement $mushroomMeasurement): JsonResponse
+    {
+        $data = $request->validate([
+            'observed_date' => ['required', 'date'],
+            'flush_number' => ['nullable', 'integer', 'min:1', 'max:20'],
+            'height_cm' => ['nullable', 'numeric', 'min:0'],
+            'width_cm' => ['nullable', 'numeric', 'min:0'],
+            'cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
+            'fruiting_body_count' => ['nullable', 'integer', 'min:0'],
+            'bags_harvested' => ['nullable', 'integer', 'min:1', 'max:10000'],
+            'notes' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        $mushroomMeasurement->update([
+            ...$data,
+            'flush_number' => $data['flush_number'] ?? $mushroomMeasurement->flush_number,
+        ]);
+        $mushroomMeasurement->load('user:id,name');
+
+        UserLog::record('Updated mushroom measurement', "Cycle #{$mushroomMeasurement->growing_cycle_id} ({$mushroomMeasurement->observed_date})");
+
+        return response()->json(['success' => true, 'measurement' => $mushroomMeasurement]);
     }
 
     public function destroy(MushroomMeasurement $mushroomMeasurement): JsonResponse

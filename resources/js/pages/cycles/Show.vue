@@ -14,6 +14,7 @@ import {
     Leaf,
     Plus,
     X,
+    Pencil,
     Trash2,
     Camera,
     FlaskConical,
@@ -26,9 +27,11 @@ import { ref, computed } from 'vue';
 import { toast } from 'vue-sonner';
 import VueApexCharts from 'vue3-apexcharts';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
+import HarvestPinCalculator from '@/components/HarvestPinCalculator.vue';
 import * as cycles from '@/routes/cycles';
 import type {
     GrowingCycle,
+    FlushProgress,
     CameraSnapshot,
     MushroomMeasurement,
     DailySensorAverage,
@@ -46,6 +49,9 @@ defineOptions({
 
 interface CycleDetail extends GrowingCycle {
     day_count: number;
+    total_bags: number;
+    bags_harvested: number;
+    flush_progress: FlushProgress[];
 }
 
 const props = defineProps<{
@@ -197,39 +203,167 @@ const breachCards = computed(() => {
     ];
 });
 
-// ── Add Measurement modal ──────────────────────────────────────────────────────
+// ── Add / Edit Measurement modal ───────────────────────────────────────────────
 const showMeasureModal = ref(false);
+const editingMeasurementId = ref<number | null>(null);
 const measureForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
-    height_cm: '',
-    width_cm: '',
-    cap_diameter_cm: '',
-    fruiting_body_count: '',
+    flush_number: 1,
+    height_cm: '' as string | number,
+    width_cm: '' as string | number,
+    cap_diameter_cm: '' as string | number,
+    fruiting_body_count: '' as string | number,
+    bags_harvested: '' as string | number,
     notes: '',
 });
 const measureErrors = ref<Record<string, string>>({});
 const savingMeasure = ref(false);
 
+const flushProgress = computed<FlushProgress[]>(() => {
+    if (props.measurements) {
+        const totals = new Map<number, number>();
+
+        for (const m of props.measurements) {
+            if ((m.bags_harvested ?? 0) > 0) {
+                const flush = Math.max(1, Number(m.flush_number || 1));
+                totals.set(
+                    flush,
+                    (totals.get(flush) ?? 0) + Number(m.bags_harvested ?? 0),
+                );
+            }
+        }
+
+        return Array.from(totals.entries())
+            .sort(([a], [b]) => a - b)
+            .map(([flush_number, bags_harvested]) => ({
+                flush_number,
+                bags_harvested,
+            }));
+    }
+
+    return props.cycle.flush_progress ?? [];
+});
+
+const flushOptions = computed<number[]>(() => {
+    const highest = Math.max(
+        6,
+        measureForm.value.flush_number,
+        ...flushProgress.value.map((fp) => fp.flush_number + 1),
+    );
+
+    return Array.from({ length: highest }, (_, i) => i + 1);
+});
+
+function flushProgressPct(bagsHarvested: number): number {
+    if (!props.cycle.total_bags) {
+        return 0;
+    }
+
+    return Math.min(
+        100,
+        Math.round((bagsHarvested / props.cycle.total_bags) * 100),
+    );
+}
+
+function suggestedNextFlush(): number {
+    const list = flushProgress.value;
+
+    if (list.length === 0) {
+        return 1;
+    }
+
+    const latest = list[list.length - 1];
+
+    if (
+        props.cycle.total_bags > 0 &&
+        latest.bags_harvested >= props.cycle.total_bags
+    ) {
+        return Math.min(20, latest.flush_number + 1);
+    }
+
+    return latest.flush_number;
+}
+
+function openAddMeasurementModal() {
+    editingMeasurementId.value = null;
+    measureErrors.value = {};
+    measureForm.value = {
+        observed_date: new Date().toISOString().split('T')[0],
+        flush_number: suggestedNextFlush(),
+        height_cm: '',
+        width_cm: '',
+        cap_diameter_cm: '',
+        fruiting_body_count: '',
+        bags_harvested: '',
+        notes: '',
+    };
+    showMeasureModal.value = true;
+}
+
+function openEditMeasurementModal(m: MushroomMeasurement) {
+    editingMeasurementId.value = m.id;
+    measureErrors.value = {};
+    measureForm.value = {
+        observed_date: m.observed_date.split('T')[0],
+        flush_number: Math.max(1, Number(m.flush_number || 1)),
+        height_cm: m.height_cm ?? '',
+        width_cm: m.width_cm ?? '',
+        cap_diameter_cm: m.cap_diameter_cm ?? '',
+        fruiting_body_count: m.fruiting_body_count ?? '',
+        bags_harvested: m.bags_harvested ?? '',
+        notes: m.notes ?? '',
+    };
+    showMeasureModal.value = true;
+}
+
+function closeMeasureModal() {
+    if (savingMeasure.value) {
+        return;
+    }
+
+    showMeasureModal.value = false;
+    editingMeasurementId.value = null;
+}
+
+function parseOptionalNumber(val: string | number): number | null {
+    return String(val).trim() !== '' ? Number(val) : null;
+}
+
 async function saveMeasurement() {
     measureErrors.value = {};
     savingMeasure.value = true;
 
+    const payload = {
+        observed_date: measureForm.value.observed_date,
+        flush_number: Number(measureForm.value.flush_number) || 1,
+        height_cm: parseOptionalNumber(measureForm.value.height_cm),
+        width_cm: parseOptionalNumber(measureForm.value.width_cm),
+        cap_diameter_cm: parseOptionalNumber(measureForm.value.cap_diameter_cm),
+        fruiting_body_count: parseOptionalNumber(
+            measureForm.value.fruiting_body_count,
+        ),
+        bags_harvested: parseOptionalNumber(measureForm.value.bags_harvested),
+        notes: measureForm.value.notes.trim() || null,
+    };
+
     try {
-        await axios.post('/api/measurements', {
-            ...measureForm.value,
-            growing_cycle_id: props.cycle.id,
-        });
-        toast.success('Measurement saved!');
+        if (editingMeasurementId.value !== null) {
+            await axios.put(
+                `/api/measurements/${editingMeasurementId.value}`,
+                payload,
+            );
+            toast.success('Measurement updated!');
+        } else {
+            await axios.post('/api/measurements', {
+                ...payload,
+                growing_cycle_id: props.cycle.id,
+            });
+            toast.success('Measurement saved!');
+        }
+
         showMeasureModal.value = false;
-        measureForm.value = {
-            observed_date: new Date().toISOString().split('T')[0],
-            height_cm: '',
-            width_cm: '',
-            cap_diameter_cm: '',
-            fruiting_body_count: '',
-            notes: '',
-        };
-        router.reload({ only: ['measurements'] });
+        editingMeasurementId.value = null;
+        router.reload({ only: ['measurements', 'cycle'] });
     } catch (e: any) {
         if (e.response?.status === 422) {
             measureErrors.value = e.response.data.errors ?? {};
@@ -268,7 +402,7 @@ async function confirmDeleteItem() {
         if (pending.type === 'measurement') {
             await axios.delete(`/api/measurements/${pending.id}`);
             toast.success('Measurement deleted');
-            router.reload({ only: ['measurements'] });
+            router.reload({ only: ['measurements', 'cycle'] });
         } else {
             await axios.delete(`/api/camera/${pending.id}`);
             toast.success('Photo deleted');
@@ -309,7 +443,9 @@ const groupedSnapshots = computed(() => {
         map.get(key)!.push(s);
     }
 
-    return Array.from(map.entries()).map(([date, items]) => ({ date, items }));
+    return Array.from(map.entries())
+        .sort(([a], [b]) => b.localeCompare(a))
+        .map(([date, items]) => ({ date, items }));
 });
 
 const snapshotNumberMap = computed(() => {
@@ -627,17 +763,72 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
         <div
             class="rounded-2xl border border-border/50 bg-card/50 p-5 backdrop-blur-sm dark:border-border dark:border-slate-700/50 dark:bg-card dark:bg-slate-800/50"
         >
-            <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <h2
-                    class="flex items-center gap-2 text-base font-semibold text-foreground dark:text-white"
-                >
-                    <FlaskConical class="h-4 w-4 text-emerald-400" />
-                    Harvest Measurements
-                </h2>
+            <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex flex-wrap items-center gap-3">
+                    <h2
+                        class="flex items-center gap-2 text-base font-semibold text-foreground dark:text-white"
+                    >
+                        <FlaskConical class="h-4 w-4 text-emerald-400" />
+                        Harvest Measurements
+                    </h2>
+                    <div
+                        v-if="cycle.total_bags > 0"
+                        class="flex flex-wrap items-center gap-2"
+                    >
+                        <div
+                            v-if="flushProgress.length === 0"
+                            class="inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground"
+                        >
+                            <span>Flush 1: 0/{{ cycle.total_bags }} bags</span>
+                            <span
+                                class="h-1.5 w-12 overflow-hidden rounded-full bg-muted-foreground/20"
+                            >
+                                <span
+                                    class="block h-full w-0 rounded-full bg-emerald-500"
+                                />
+                            </span>
+                        </div>
+                        <div
+                            v-for="fp in flushProgress"
+                            :key="fp.flush_number"
+                            class="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                        >
+                            <span>
+                                Flush {{ fp.flush_number }}:
+                                {{ fp.bags_harvested }}/{{ cycle.total_bags }}
+                                bags
+                            </span>
+                            <span
+                                class="h-1.5 w-12 overflow-hidden rounded-full bg-emerald-500/20"
+                            >
+                                <span
+                                    class="block h-full rounded-full bg-emerald-500 transition-all"
+                                    :style="{
+                                        width: `${flushProgressPct(fp.bags_harvested)}%`,
+                                    }"
+                                />
+                            </span>
+                        </div>
+                    </div>
+                    <div
+                        v-else-if="flushProgress.length > 0"
+                        class="flex flex-wrap items-center gap-2"
+                    >
+                        <span
+                            v-for="fp in flushProgress"
+                            :key="fp.flush_number"
+                            class="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                        >
+                            Flush {{ fp.flush_number }}:
+                            {{ fp.bags_harvested }}
+                            {{ fp.bags_harvested === 1 ? 'bag' : 'bags' }}
+                        </span>
+                    </div>
+                </div>
                 <button
                     v-if="userRole !== 'student'"
                     class="flex items-center gap-1.5 rounded-xl bg-emerald-600/20 px-3 py-1.5 text-xs font-semibold text-emerald-300 ring-1 ring-emerald-500/30 transition hover:bg-emerald-600/30"
-                    @click="showMeasureModal = true"
+                    @click="openAddMeasurementModal"
                 >
                     <Plus class="h-3.5 w-3.5" /> Log Measurement
                 </button>
@@ -669,22 +860,37 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
                             >
-                                Avg Height (cm)
+                                Flush
                             </th>
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
                             >
-                                Avg Width (cm)
+                                Bags
                             </th>
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
                             >
-                                Cap Diam. (cm)
+                                Stem Length (cm)
+                            </th>
+                            <th
+                                class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
+                            >
+                                Stem Width (cm)
+                            </th>
+                            <th
+                                class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
+                            >
+                                Cap Diameter (cm)
                             </th>
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
                             >
                                 Fruiting Bodies
+                            </th>
+                            <th
+                                class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
+                            >
+                                Notes
                             </th>
                             <th
                                 class="pr-4 pb-2.5 text-left text-xs font-semibold tracking-wider text-muted-foreground uppercase dark:text-slate-400"
@@ -706,9 +912,21 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             class="group hover:bg-muted dark:bg-slate-700/10"
                         >
                             <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
                             >
                                 {{ formatDate(m.observed_date) }}
+                            </td>
+                            <td class="py-3 pr-4 whitespace-nowrap">
+                                <span
+                                    class="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                                >
+                                    F{{ m.flush_number || 1 }}
+                                </span>
+                            </td>
+                            <td
+                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
+                            >
+                                {{ m.bags_harvested ?? '—' }}
                             </td>
                             <td
                                 class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
@@ -731,20 +949,48 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 {{ m.fruiting_body_count ?? '—' }}
                             </td>
                             <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                class="max-w-xs py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                            >
+                                <span
+                                    v-if="m.notes"
+                                    class="line-clamp-2 text-xs text-muted-foreground dark:text-slate-300"
+                                    :title="m.notes"
+                                >
+                                    {{ m.notes }}
+                                </span>
+                                <span v-else class="text-muted-foreground/60"
+                                    >—</span
+                                >
+                            </td>
+                            <td
+                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
                             >
                                 {{ m.user?.name ?? '—' }}
                             </td>
                             <td
                                 v-if="userRole !== 'student'"
-                                class="py-3 text-right"
+                                class="py-3 text-right whitespace-nowrap"
                             >
-                                <button
-                                    class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-red-500/10 hover:text-red-400 dark:text-slate-500"
-                                    @click="deleteMeasurement(m.id)"
+                                <div
+                                    class="inline-flex items-center justify-end gap-1"
                                 >
-                                    <Trash2 class="h-3.5 w-3.5" />
-                                </button>
+                                    <button
+                                        type="button"
+                                        title="Edit measurement"
+                                        class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-emerald-500/10 hover:text-emerald-400 dark:text-slate-400"
+                                        @click="openEditMeasurementModal(m)"
+                                    >
+                                        <Pencil class="h-3.5 w-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        title="Delete measurement"
+                                        class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-red-500/10 hover:text-red-400 dark:text-slate-500"
+                                        @click="deleteMeasurement(m.id)"
+                                    >
+                                        <Trash2 class="h-3.5 w-3.5" />
+                                    </button>
+                                </div>
                             </td>
                         </tr>
                     </tbody>
@@ -854,7 +1100,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                 v-if="showMeasureModal"
                 class="fixed inset-0 z-50 flex items-center justify-center p-4"
                 style="background: rgba(0, 0, 0, 0.7)"
-                @click.self="showMeasureModal = false"
+                @click.self="closeMeasureModal"
             >
                 <div
                     class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border/50 bg-muted/30 shadow-2xl dark:border-border dark:border-slate-700/50 dark:bg-slate-900"
@@ -862,14 +1108,39 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                     <div
                         class="flex items-center justify-between border-b border-border/50 px-6 py-4 dark:border-border dark:border-slate-700/50"
                     >
-                        <h2
-                            class="text-lg font-semibold text-foreground dark:text-white"
-                        >
-                            Log Harvest Measurement
-                        </h2>
+                        <div>
+                            <h2
+                                class="text-lg font-semibold text-foreground dark:text-white"
+                            >
+                                {{
+                                    editingMeasurementId !== null
+                                        ? 'Edit Harvest Measurement'
+                                        : 'Log Harvest Measurement'
+                                }}
+                            </h2>
+                            <p
+                                v-if="cycle.total_bags > 0"
+                                class="mt-0.5 text-xs text-muted-foreground dark:text-slate-400"
+                            >
+                                <template v-if="flushProgress.length === 0">
+                                    Flush 1: 0/{{ cycle.total_bags }} bags
+                                </template>
+                                <template v-else>
+                                    {{
+                                        flushProgress
+                                            .map(
+                                                (fp) =>
+                                                    `Flush ${fp.flush_number}: ${fp.bags_harvested}/${cycle.total_bags} bags`,
+                                            )
+                                            .join(' · ')
+                                    }}
+                                </template>
+                            </p>
+                        </div>
                         <button
+                            type="button"
                             class="rounded-lg p-1.5 text-muted-foreground hover:bg-muted dark:bg-slate-700 dark:text-slate-400"
-                            @click="showMeasureModal = false"
+                            @click="closeMeasureModal"
                         >
                             <X class="h-4 w-4" />
                         </button>
@@ -888,69 +1159,128 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 <input
                                     v-model="measureForm.observed_date"
                                     type="date"
-                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                    required
+                                    class="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                     style="color-scheme: dark"
                                 />
                             </div>
                             <div>
                                 <label
                                     class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
-                                    >Fruiting Body Count</label
+                                    >Flush #</label
+                                >
+                                <select
+                                    v-model.number="measureForm.flush_number"
+                                    class="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                >
+                                    <option
+                                        v-for="num in flushOptions"
+                                        :key="num"
+                                        :value="num"
+                                    >
+                                        Flush {{ num }}
+                                    </option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                    >Bags Harvested</label
                                 >
                                 <input
-                                    v-model.number="
-                                        measureForm.fruiting_body_count
-                                    "
+                                    v-model="measureForm.bags_harvested"
+                                    type="number"
+                                    min="1"
+                                    placeholder="e.g., 1"
+                                    class="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                />
+                            </div>
+                            <div>
+                                <label
+                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                    >Fruiting Bodies</label
+                                >
+                                <input
+                                    v-model="measureForm.fruiting_body_count"
                                     type="number"
                                     min="0"
                                     placeholder="0"
-                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                    class="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                 />
                             </div>
                         </div>
-                        <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
-                                    >Avg Height (cm)</label
-                                >
-                                <input
-                                    v-model="measureForm.height_cm"
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    placeholder="0.0"
-                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                                />
+                        <HarvestPinCalculator
+                            :fruiting-body-count="
+                                measureForm.fruiting_body_count
+                            "
+                            @update:averages="
+                                (avgs) => {
+                                    measureForm.height_cm = avgs.height_cm;
+                                    measureForm.width_cm = avgs.width_cm;
+                                    measureForm.cap_diameter_cm =
+                                        avgs.cap_diameter_cm;
+                                }
+                            "
+                            @apply-count="
+                                (count) => {
+                                    measureForm.fruiting_body_count = count;
+                                }
+                            "
+                        />
+                        <div>
+                            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                                <div>
+                                    <label
+                                        class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                        >Avg Stem Length (cm)</label
+                                    >
+                                    <input
+                                        v-model="measureForm.height_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 5.5"
+                                        class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                        >Avg Stem Width (cm)</label
+                                    >
+                                    <input
+                                        v-model="measureForm.width_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 1.2"
+                                        class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                    />
+                                </div>
+                                <div>
+                                    <label
+                                        class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
+                                        >Avg Cap Diameter (cm)</label
+                                    >
+                                    <input
+                                        v-model="measureForm.cap_diameter_cm"
+                                        type="number"
+                                        step="0.1"
+                                        min="0"
+                                        placeholder="e.g., 6.0"
+                                        class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
+                                    />
+                                </div>
                             </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
-                                    >Avg Width (cm)</label
-                                >
-                                <input
-                                    v-model="measureForm.width_cm"
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    placeholder="0.0"
-                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
-                                    >Cap Diam. (cm)</label
-                                >
-                                <input
-                                    v-model="measureForm.cap_diameter_cm"
-                                    type="number"
-                                    step="0.1"
-                                    min="0"
-                                    placeholder="0.0"
-                                    class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
-                                />
-                            </div>
+                            <p
+                                class="mt-1.5 text-[11px] text-muted-foreground dark:text-slate-400"
+                            >
+                                Stem: base to cap &amp; mid-stem thickness ·
+                                Cap: widest side-to-side span (avg of 3–5 mature
+                                caps).
+                            </p>
                         </div>
                         <div>
                             <label
@@ -967,7 +1297,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             <button
                                 type="button"
                                 class="flex-1 rounded-xl border border-border py-2.5 text-sm text-foreground/80 hover:bg-card dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-                                @click="showMeasureModal = false"
+                                @click="closeMeasureModal"
                             >
                                 Cancel
                             </button>
@@ -980,7 +1310,13 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                     v-if="savingMeasure"
                                     class="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent"
                                 />
-                                {{ savingMeasure ? 'Saving...' : 'Save' }}
+                                {{
+                                    savingMeasure
+                                        ? 'Saving...'
+                                        : editingMeasurementId !== null
+                                          ? 'Save Changes'
+                                          : 'Save'
+                                }}
                             </button>
                         </div>
                     </form>

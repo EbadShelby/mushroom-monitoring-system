@@ -131,15 +131,28 @@
 
 <!-- Measurements -->
 @if($measurements->count())
+@php
+    $totalBags = $cycle->totalBags();
+    $flushSummary = $measurements
+        ->filter(fn ($m) => ($m->bags_harvested ?? 0) > 0)
+        ->groupBy(fn ($m) => max(1, (int) ($m->flush_number ?: 1)))
+        ->sortKeys()
+        ->map(fn ($group, $flush) => 'Flush ' . $flush . ': ' . (int) $group->sum('bags_harvested') . ($totalBags > 0 ? '/' . $totalBags : '') . ' bags')
+        ->implode(' · ');
+@endphp
 <div class="section">
-    <div class="section-title">Harvest Measurements ({{ $measurements->count() }} records)</div>
+    <div class="section-title">
+        Harvest Measurements ({{ $measurements->count() }} records{{ $flushSummary ? ' · ' . $flushSummary : '' }})
+    </div>
     <table>
         <thead>
             <tr>
                 <th>Harvest Date</th>
-                <th>Avg Height (cm)</th>
-                <th>Avg Width (cm)</th>
-                <th>Cap Diam. (cm)</th>
+                <th>Flush</th>
+                <th>Bags</th>
+                <th>Stem Length (cm)</th>
+                <th>Stem Width (cm)</th>
+                <th>Cap Diameter (cm)</th>
                 <th>Fruiting Bodies</th>
                 <th>Recorded By</th>
                 <th>Notes</th>
@@ -149,6 +162,8 @@
             @foreach($measurements as $m)
             <tr>
                 <td>{{ \Carbon\Carbon::parse($m->observed_date)->format('M d, Y') }}</td>
+                <td>F{{ $m->flush_number ?: 1 }}</td>
+                <td>{{ $m->bags_harvested ?? '—' }}</td>
                 <td>{{ $m->height_cm ?? '—' }}</td>
                 <td>{{ $m->width_cm ?? '—' }}</td>
                 <td>{{ $m->cap_diameter_cm ?? '—' }}</td>

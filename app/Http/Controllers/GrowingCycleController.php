@@ -9,6 +9,7 @@ use App\Models\UserLog;
 use App\Services\ThresholdService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -20,11 +21,25 @@ class GrowingCycleController extends Controller
 
         $cycles = GrowingCycle::query()
             ->withCount('measurements')
+            ->withSum('measurements', 'bags_harvested')
             ->when($status, fn ($q) => $q->where('status', $status))
             ->orderByRaw("FIELD(status, 'active', 'completed', 'cancelled')")
             ->orderByDesc('start_date')
             ->paginate(15)
             ->withQueryString();
+
+        $cycleIds = $cycles->getCollection()->pluck('id');
+        $flushRowsByCycle = MushroomMeasurement::query()
+            ->whereIn('growing_cycle_id', $cycleIds)
+            ->whereNotNull('bags_harvested')
+            ->get(['growing_cycle_id', 'flush_number', 'bags_harvested'])
+            ->groupBy('growing_cycle_id');
+
+        $cycles->getCollection()->each(function (GrowingCycle $cycle) use ($flushRowsByCycle): void {
+            /** @var Collection<int, MushroomMeasurement> $rows */
+            $rows = $flushRowsByCycle->get($cycle->id, collect());
+            $cycle->setAttribute('flush_progress', $this->buildFlushProgress($rows));
+        });
 
         $comparableCycles = GrowingCycle::query()
             ->withCount('measurements')
@@ -74,28 +89,37 @@ class GrowingCycleController extends Controller
             ->get()
             ->keyBy('growing_cycle_id');
 
-        $harvestStats = MushroomMeasurement::query()
+        $measurementsByCycle = MushroomMeasurement::query()
             ->whereIn('growing_cycle_id', $ids)
-            ->selectRaw('growing_cycle_id,
-                COUNT(*) as records_count,
-                SUM(fruiting_body_count) as total_fruiting_bodies,
-                ROUND(AVG(height_cm), 1) as avg_height_cm,
-                ROUND(AVG(width_cm), 1) as avg_width_cm,
-                ROUND(AVG(cap_diameter_cm), 1) as avg_cap_diameter_cm')
-            ->groupBy('growing_cycle_id')
-            ->get()
-            ->keyBy('growing_cycle_id');
+            ->get([
+                'growing_cycle_id',
+                'flush_number',
+                'fruiting_body_count',
+                'bags_harvested',
+                'height_cm',
+                'width_cm',
+                'cap_diameter_cm',
+            ])
+            ->groupBy('growing_cycle_id');
 
         $thresholds = app(ThresholdService::class)->thresholds();
 
-        $payload = $cycles->map(function (GrowingCycle $cycle) use ($sensorAverages, $harvestStats, $thresholds): array {
+        $payload = $cycles->map(function (GrowingCycle $cycle) use ($sensorAverages, $measurementsByCycle, $thresholds): array {
             $avg = $sensorAverages->get($cycle->id);
-            $harvest = $harvestStats->get($cycle->id);
+            /** @var Collection<int, MushroomMeasurement> $cycleMeasurements */
+            $cycleMeasurements = $measurementsByCycle->get($cycle->id, collect());
             $breaches = $cycle->breachSummary($thresholds);
             $totalBreaches = $breaches['temperature']
                 + $breaches['humidity']
                 + $breaches['co2']
                 + $breaches['soil_moisture'];
+
+            $hasFruitingBodies = $cycleMeasurements->contains(
+                static fn (MushroomMeasurement $m): bool => $m->fruiting_body_count !== null,
+            );
+            $hasBagsHarvested = $cycleMeasurements->contains(
+                static fn (MushroomMeasurement $m): bool => $m->bags_harvested !== null,
+            );
 
             return [
                 'id' => $cycle->id,
@@ -122,11 +146,14 @@ class GrowingCycleController extends Controller
                     'total' => $totalBreaches,
                 ],
                 'harvest' => [
-                    'records_count' => $harvest ? (int) $harvest->records_count : 0,
-                    'total_fruiting_bodies' => $harvest?->total_fruiting_bodies !== null ? (int) $harvest->total_fruiting_bodies : null,
-                    'avg_height_cm' => $harvest?->avg_height_cm !== null ? (float) $harvest->avg_height_cm : null,
-                    'avg_width_cm' => $harvest?->avg_width_cm !== null ? (float) $harvest->avg_width_cm : null,
-                    'avg_cap_diameter_cm' => $harvest?->avg_cap_diameter_cm !== null ? (float) $harvest->avg_cap_diameter_cm : null,
+                    'records_count' => $cycleMeasurements->count(),
+                    'total_fruiting_bodies' => $hasFruitingBodies ? (int) $cycleMeasurements->sum('fruiting_body_count') : null,
+                    'total_bags_harvested' => $hasBagsHarvested ? (int) $cycleMeasurements->sum('bags_harvested') : null,
+                    'total_bags' => $cycle->totalBags(),
+                    'flush_progress' => $this->buildFlushProgress($cycleMeasurements),
+                    'avg_height_cm' => $this->weightedHarvestAverage($cycleMeasurements, 'height_cm'),
+                    'avg_width_cm' => $this->weightedHarvestAverage($cycleMeasurements, 'width_cm'),
+                    'avg_cap_diameter_cm' => $this->weightedHarvestAverage($cycleMeasurements, 'cap_diameter_cm'),
                 ],
             ];
         })->values()->all();
@@ -175,6 +202,9 @@ class GrowingCycleController extends Controller
     public function show(GrowingCycle $cycle): Response
     {
         $thresholds = app(ThresholdService::class)->thresholds();
+        $flushRows = $cycle->measurements()
+            ->whereNotNull('bags_harvested')
+            ->get(['flush_number', 'bags_harvested']);
 
         return Inertia::render('cycles/Show', [
             'thresholds' => $thresholds,
@@ -189,6 +219,9 @@ class GrowingCycleController extends Controller
                 'status' => $cycle->status,
                 'notes' => $cycle->notes,
                 'day_count' => $cycle->dayCount(),
+                'total_bags' => $cycle->totalBags(),
+                'bags_harvested' => (int) $flushRows->sum('bags_harvested'),
+                'flush_progress' => $this->buildFlushProgress($flushRows),
             ],
 
             'dailyAverages' => Inertia::defer(function () use ($cycle) {
@@ -213,11 +246,12 @@ class GrowingCycleController extends Controller
                 ->get([
                     'id', 'growing_cycle_id', 'user_id', 'observed_date',
                     'flush_number', 'weight_g', 'height_cm', 'width_cm', 'cap_diameter_cm',
-                    'fruiting_body_count', 'notes',
+                    'fruiting_body_count', 'bags_harvested', 'notes',
                 ])),
 
             'snapshots' => Inertia::defer(fn () => $cycle->snapshots()
                 ->orderByDesc('captured_date')
+                ->orderByDesc('id')
                 ->get(['id', 'file_path', 'file_name', 'flush_number', 'captured_date', 'notes'])),
         ]);
     }
@@ -263,7 +297,9 @@ class GrowingCycleController extends Controller
     {
         $data = $request->validate([
             'observed_date' => ['nullable', 'date'],
+            'flush_number' => ['nullable', 'integer', 'min:1', 'max:20'],
             'fruiting_body_count' => ['nullable', 'integer', 'min:0'],
+            'bags_harvested' => ['nullable', 'integer', 'min:1', 'max:10000'],
             'height_cm' => ['nullable', 'numeric', 'min:0'],
             'width_cm' => ['nullable', 'numeric', 'min:0'],
             'cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
@@ -271,6 +307,7 @@ class GrowingCycleController extends Controller
         ]);
 
         $hasHarvestData = ($data['fruiting_body_count'] ?? null) !== null
+            || ($data['bags_harvested'] ?? null) !== null
             || ($data['height_cm'] ?? null) !== null
             || ($data['width_cm'] ?? null) !== null
             || ($data['cap_diameter_cm'] ?? null) !== null
@@ -281,8 +318,9 @@ class GrowingCycleController extends Controller
                 'growing_cycle_id' => $cycle->id,
                 'user_id' => $request->user()?->id,
                 'observed_date' => $data['observed_date'] ?? now()->toDateString(),
-                'flush_number' => 1,
+                'flush_number' => $data['flush_number'] ?? 1,
                 'fruiting_body_count' => $data['fruiting_body_count'] ?? null,
+                'bags_harvested' => $data['bags_harvested'] ?? null,
                 'height_cm' => $data['height_cm'] ?? null,
                 'width_cm' => $data['width_cm'] ?? null,
                 'cap_diameter_cm' => $data['cap_diameter_cm'] ?? null,
@@ -307,5 +345,68 @@ class GrowingCycleController extends Controller
         UserLog::record('Cancelled growing cycle', $cycle->name);
 
         return response()->json(['success' => true]);
+    }
+
+    /**
+     * Group bags harvested per flush number in ascending flush order.
+     *
+     * @param  Collection<int, MushroomMeasurement>  $rows
+     * @return list<array{flush_number: int, bags_harvested: int}>
+     */
+    private function buildFlushProgress(Collection $rows): array
+    {
+        return $rows
+            ->filter(static fn (MushroomMeasurement $row): bool => ($row->bags_harvested ?? 0) > 0)
+            ->groupBy(static fn (MushroomMeasurement $row): int => max(1, (int) ($row->flush_number ?: 1)))
+            ->sortKeys()
+            ->map(static fn (Collection $group, int $flush): array => [
+                'flush_number' => $flush,
+                'bags_harvested' => (int) $group->sum('bags_harvested'),
+            ])
+            ->values()
+            ->all();
+    }
+
+    /**
+     * Compute a weighted average for a harvest metric across a cycle's records.
+     * Prefers fruiting_body_count weighting, then bags_harvested weighting, and
+     * falls back to a simple mean if any record with the metric lacks a weight.
+     *
+     * @param  Collection<int, MushroomMeasurement>  $rows
+     */
+    private function weightedHarvestAverage(Collection $rows, string $column): ?float
+    {
+        $metricRows = $rows->filter(
+            static fn (MushroomMeasurement $row): bool => $row->getAttribute($column) !== null,
+        );
+
+        if ($metricRows->isEmpty()) {
+            return null;
+        }
+
+        foreach (['fruiting_body_count', 'bags_harvested'] as $weightColumn) {
+            $allWeighted = $metricRows->every(
+                static fn (MushroomMeasurement $row): bool => ((int) ($row->getAttribute($weightColumn) ?? 0)) > 0,
+            );
+
+            if ($allWeighted) {
+                $weightedSum = 0.0;
+                $totalWeight = 0;
+
+                foreach ($metricRows as $row) {
+                    $weight = (int) $row->getAttribute($weightColumn);
+                    $weightedSum += ((float) $row->getAttribute($column)) * $weight;
+                    $totalWeight += $weight;
+                }
+
+                return round($weightedSum / $totalWeight, 1);
+            }
+        }
+
+        $sum = $metricRows->sum(
+            static fn (MushroomMeasurement $row): float => (float) $row->getAttribute($column),
+        );
+
+        return round($sum / $metricRows->count(), 1);
     }
 }
