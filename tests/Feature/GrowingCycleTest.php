@@ -758,6 +758,22 @@ test('authenticated user can download a growing cycle pdf report', function () {
         ]);
     }
 
+    MushroomMeasurement::create([
+        'growing_cycle_id' => $cycle->id,
+        'user_id' => $user->id,
+        'observed_date' => '2026-11-05',
+        'flush_number' => 1,
+        'bags_harvested' => 1,
+        'fruiting_body_count' => 2,
+        'height_cm' => 6.0,
+        'width_cm' => 1.2,
+        'cap_diameter_cm' => 6.5,
+        'pin_measurements' => [
+            ['height_cm' => 5.5, 'width_cm' => 1.0, 'cap_diameter_cm' => 5.8],
+            ['height_cm' => 6.5, 'width_cm' => 1.4, 'cap_diameter_cm' => 7.2],
+        ],
+    ]);
+
     $response = $this->actingAs($user)->get(route('reports.show', $cycle));
 
     $response->assertSuccessful()

@@ -246,7 +246,7 @@ class GrowingCycleController extends Controller
                 ->get([
                     'id', 'growing_cycle_id', 'user_id', 'observed_date',
                     'flush_number', 'weight_g', 'height_cm', 'width_cm', 'cap_diameter_cm',
-                    'fruiting_body_count', 'bags_harvested', 'notes',
+                    'pin_measurements', 'fruiting_body_count', 'bags_harvested', 'notes',
                 ])),
 
             'snapshots' => Inertia::defer(fn () => $cycle->snapshots()
@@ -303,14 +303,21 @@ class GrowingCycleController extends Controller
             'height_cm' => ['nullable', 'numeric', 'min:0'],
             'width_cm' => ['nullable', 'numeric', 'min:0'],
             'cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
+            'pin_measurements' => ['nullable', 'array', 'max:200'],
+            'pin_measurements.*.height_cm' => ['nullable', 'numeric', 'min:0'],
+            'pin_measurements.*.width_cm' => ['nullable', 'numeric', 'min:0'],
+            'pin_measurements.*.cap_diameter_cm' => ['nullable', 'numeric', 'min:0'],
             'harvest_notes' => ['nullable', 'string', 'max:1000'],
         ]);
+
+        $pinMeasurements = MushroomMeasurement::normalizePinMeasurements($data['pin_measurements'] ?? null);
 
         $hasHarvestData = ($data['fruiting_body_count'] ?? null) !== null
             || ($data['bags_harvested'] ?? null) !== null
             || ($data['height_cm'] ?? null) !== null
             || ($data['width_cm'] ?? null) !== null
             || ($data['cap_diameter_cm'] ?? null) !== null
+            || $pinMeasurements !== null
             || trim((string) ($data['harvest_notes'] ?? '')) !== '';
 
         if ($hasHarvestData) {
@@ -324,6 +331,7 @@ class GrowingCycleController extends Controller
                 'height_cm' => $data['height_cm'] ?? null,
                 'width_cm' => $data['width_cm'] ?? null,
                 'cap_diameter_cm' => $data['cap_diameter_cm'] ?? null,
+                'pin_measurements' => $pinMeasurements,
                 'notes' => $data['harvest_notes'] ?? null,
             ]);
         }

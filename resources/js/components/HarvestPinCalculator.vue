@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Calculator, Plus, Trash2, ChevronDown, ChevronUp } from '@lucide/vue';
 import { ref, computed, nextTick, watch } from 'vue';
+import type { PinMeasurement } from '@/types';
 
 interface PinRow {
     id: number;
@@ -11,6 +12,7 @@ interface PinRow {
 
 const props = defineProps<{
     fruitingBodyCount?: string | number;
+    initialPins?: PinMeasurement[] | null;
 }>();
 
 const emit = defineEmits<{
@@ -22,22 +24,37 @@ const emit = defineEmits<{
             cap_diameter_cm: string;
         },
     ): void;
+    (e: 'update:pins', pins: PinMeasurement[]): void;
     (e: 'apply-count', count: number): void;
 }>();
 
-const isOpen = ref(false);
 let nextRowId = 1;
 
-function createRow(): PinRow {
+function createRow(pin?: PinMeasurement): PinRow {
     return {
         id: nextRowId++,
-        height_cm: '',
-        width_cm: '',
-        cap_diameter_cm: '',
+        height_cm:
+            pin?.height_cm !== null && pin?.height_cm !== undefined
+                ? String(pin.height_cm)
+                : '',
+        width_cm:
+            pin?.width_cm !== null && pin?.width_cm !== undefined
+                ? String(pin.width_cm)
+                : '',
+        cap_diameter_cm:
+            pin?.cap_diameter_cm !== null && pin?.cap_diameter_cm !== undefined
+                ? String(pin.cap_diameter_cm)
+                : '',
     };
 }
 
-const rows = ref<PinRow[]>([createRow(), createRow(), createRow()]);
+const hasInitialPins = Boolean(props.initialPins?.length);
+const isOpen = ref(hasInitialPins);
+const rows = ref<PinRow[]>(
+    hasInitialPins
+        ? props.initialPins!.map((pin) => createRow(pin))
+        : [createRow(), createRow(), createRow()],
+);
 const firstInputRefs = ref<Record<number, HTMLInputElement | null>>({});
 
 function setFirstInputRef(id: number, el: unknown) {
@@ -73,24 +90,38 @@ function clearAll() {
     rows.value = [createRow(), createRow(), createRow()];
 }
 
-function averageColumn(
+function parseCell(raw: string | number): number | null {
+    const trimmed = String(raw).trim();
+
+    if (trimmed === '') {
+        return null;
+    }
+
+    const parsed = Number(trimmed);
+
+    return !Number.isNaN(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function columnValues(
     key: 'height_cm' | 'width_cm' | 'cap_diameter_cm',
-): number | null {
+): number[] {
     const values: number[] = [];
 
     for (const row of rows.value) {
-        const raw = String(row[key]).trim();
+        const parsed = parseCell(row[key]);
 
-        if (raw === '') {
-            continue;
-        }
-
-        const parsed = Number(raw);
-
-        if (!Number.isNaN(parsed) && parsed >= 0) {
+        if (parsed !== null) {
             values.push(parsed);
         }
     }
+
+    return values;
+}
+
+function averageColumn(
+    key: 'height_cm' | 'width_cm' | 'cap_diameter_cm',
+): number | null {
+    const values = columnValues(key);
 
     if (values.length === 0) {
         return null;
@@ -101,26 +132,59 @@ function averageColumn(
     return Math.round((sum / values.length) * 10) / 10;
 }
 
+function maxColumn(
+    key: 'height_cm' | 'width_cm' | 'cap_diameter_cm',
+): number | null {
+    const values = columnValues(key);
+
+    if (values.length === 0) {
+        return null;
+    }
+
+    return Math.max(...values);
+}
+
 const avgHeight = computed(() => averageColumn('height_cm'));
 const avgWidth = computed(() => averageColumn('width_cm'));
 const avgCap = computed(() => averageColumn('cap_diameter_cm'));
 
-const filledPinCount = computed(
-    () =>
-        rows.value.filter(
-            (r) =>
-                String(r.height_cm).trim() !== '' ||
-                String(r.width_cm).trim() !== '' ||
-                String(r.cap_diameter_cm).trim() !== '',
-        ).length,
-);
+const maxHeight = computed(() => maxColumn('height_cm'));
+const maxWidth = computed(() => maxColumn('width_cm'));
+const maxCap = computed(() => maxColumn('cap_diameter_cm'));
 
+const normalizedPins = computed<PinMeasurement[]>(() => {
+    const list: PinMeasurement[] = [];
+
+    for (const row of rows.value) {
+        const height_cm = parseCell(row.height_cm);
+        const width_cm = parseCell(row.width_cm);
+        const cap_diameter_cm = parseCell(row.cap_diameter_cm);
+
+        if (height_cm === null && width_cm === null && cap_diameter_cm === null) {
+            continue;
+        }
+
+        list.push({ height_cm, width_cm, cap_diameter_cm });
+    }
+
+    return list;
+});
+
+const filledPinCount = computed(() => normalizedPins.value.length);
 const hasAnyValue = computed(() => filledPinCount.value > 0);
 
 const currentCountMatches = computed(
     () =>
         String(props.fruitingBodyCount ?? '').trim() !== '' &&
         Number(props.fruitingBodyCount) === filledPinCount.value,
+);
+
+watch(
+    normalizedPins,
+    (pins) => {
+        emit('update:pins', pins);
+    },
+    { deep: true },
 );
 
 watch([avgHeight, avgWidth, avgCap], ([h, w, c]) => {
@@ -183,7 +247,7 @@ function handleCapEnter(index: number) {
                         class="rounded border border-border/60 bg-background px-1 py-0.5 font-mono text-[10px]"
                         >Enter</kbd
                     >
-                    on Cap to add the next pin.
+                    on Cap Diam. to add the next pin.
                 </p>
                 <button
                     v-if="hasAnyValue"
@@ -200,9 +264,9 @@ function handleCapEnter(index: number) {
                     class="grid grid-cols-[2rem_1fr_1fr_1fr_1.75rem] items-center gap-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
                 >
                     <span>Pin</span>
-                    <span>Stem L (cm)</span>
-                    <span>Stem W (cm)</span>
-                    <span>Cap (cm)</span>
+                    <span>Stem Length (cm)</span>
+                    <span>Stem Width (cm)</span>
+                    <span>Cap Diam. (cm)</span>
                     <span />
                 </div>
 
@@ -270,6 +334,15 @@ function handleCapEnter(index: number) {
                         {{ avgHeight !== null ? avgHeight : '—' }} /
                         {{ avgWidth !== null ? avgWidth : '—' }} /
                         {{ avgCap !== null ? avgCap : '—' }} cm
+                    </span>
+                    <span
+                        v-if="hasAnyValue"
+                        class="font-mono text-emerald-600 dark:text-emerald-400"
+                    >
+                        Highest:
+                        {{ maxHeight !== null ? maxHeight : '—' }} /
+                        {{ maxWidth !== null ? maxWidth : '—' }} /
+                        {{ maxCap !== null ? maxCap : '—' }} cm
                     </span>
                     <button
                         v-if="hasAnyValue && !currentCountMatches"

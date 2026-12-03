@@ -174,6 +174,57 @@
             @endforeach
         </tbody>
     </table>
+
+    @php
+        $measurementsWithPins = $measurements->filter(fn ($m) => ! empty($m->pin_measurements));
+    @endphp
+    @if($measurementsWithPins->count())
+    <div style="margin-top: 14px;">
+        <div style="font-size: 11px; font-weight: 700; color: #166534; margin-bottom: 6px;">Individual Pin Measurements</div>
+        @foreach($measurementsWithPins as $m)
+            @php
+                $pins = $m->pin_measurements ?? [];
+                $heights = array_values(array_filter(array_column($pins, 'height_cm'), fn ($v) => $v !== null));
+                $widths = array_values(array_filter(array_column($pins, 'width_cm'), fn ($v) => $v !== null));
+                $caps = array_values(array_filter(array_column($pins, 'cap_diameter_cm'), fn ($v) => $v !== null));
+                $maxH = count($heights) ? max($heights) : null;
+                $maxW = count($widths) ? max($widths) : null;
+                $maxC = count($caps) ? max($caps) : null;
+            @endphp
+            <div style="margin-bottom: 10px;">
+                <div style="font-size: 9.5px; font-weight: 600; color: #334155; margin-bottom: 4px;">
+                    {{ \Carbon\Carbon::parse($m->observed_date)->format('M d, Y') }} (F{{ $m->flush_number ?: 1 }} · {{ count($pins) }} pins)
+                </div>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Pin</th>
+                            <th>Stem Length (cm)</th>
+                            <th>Stem Width (cm)</th>
+                            <th>Cap Diameter (cm)</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach($pins as $idx => $pin)
+                        <tr>
+                            <td>#{{ $idx + 1 }}</td>
+                            <td>{{ $pin['height_cm'] ?? '—' }}</td>
+                            <td>{{ $pin['width_cm'] ?? '—' }}</td>
+                            <td>{{ $pin['cap_diameter_cm'] ?? '—' }}</td>
+                        </tr>
+                        @endforeach
+                        <tr style="background: #dcfce7; font-weight: 700;">
+                            <td>Highest</td>
+                            <td>{{ $maxH ?? '—' }}</td>
+                            <td>{{ $maxW ?? '—' }}</td>
+                            <td>{{ $maxC ?? '—' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        @endforeach
+    </div>
+    @endif
 </div>
 @endif
 

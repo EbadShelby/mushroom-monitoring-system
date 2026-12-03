@@ -6,6 +6,8 @@ import {
     XCircle,
     Clock,
     ChevronLeft,
+    ChevronDown,
+    ChevronUp,
     FileText,
     Thermometer,
     Droplets,
@@ -34,6 +36,7 @@ import type {
     FlushProgress,
     CameraSnapshot,
     MushroomMeasurement,
+    PinMeasurement,
     DailySensorAverage,
     ThresholdBreachSummary,
 } from '@/types';
@@ -212,12 +215,70 @@ const measureForm = ref({
     height_cm: '' as string | number,
     width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
+    pin_measurements: [] as PinMeasurement[],
     fruiting_body_count: '' as string | number,
     bags_harvested: '' as string | number,
     notes: '',
 });
 const measureErrors = ref<Record<string, string>>({});
 const savingMeasure = ref(false);
+const expandedPinIds = ref<number[]>([]);
+
+function toggleExpandedPins(id: number) {
+    const idx = expandedPinIds.value.indexOf(id);
+
+    if (idx >= 0) {
+        expandedPinIds.value.splice(idx, 1);
+    } else {
+        expandedPinIds.value.push(id);
+    }
+}
+
+function getPinMaxes(pins: PinMeasurement[]) {
+    let maxHeight: number | null = null;
+    let maxWidth: number | null = null;
+    let maxCap: number | null = null;
+    let maxHeightPin: number | null = null;
+    let maxWidthPin: number | null = null;
+    let maxCapPin: number | null = null;
+
+    pins.forEach((p, idx) => {
+        const pinNum = idx + 1;
+
+        if (
+            p.height_cm !== null &&
+            (maxHeight === null || p.height_cm > maxHeight)
+        ) {
+            maxHeight = p.height_cm;
+            maxHeightPin = pinNum;
+        }
+
+        if (
+            p.width_cm !== null &&
+            (maxWidth === null || p.width_cm > maxWidth)
+        ) {
+            maxWidth = p.width_cm;
+            maxWidthPin = pinNum;
+        }
+
+        if (
+            p.cap_diameter_cm !== null &&
+            (maxCap === null || p.cap_diameter_cm > maxCap)
+        ) {
+            maxCap = p.cap_diameter_cm;
+            maxCapPin = pinNum;
+        }
+    });
+
+    return {
+        maxHeight,
+        maxWidth,
+        maxCap,
+        maxHeightPin,
+        maxWidthPin,
+        maxCapPin,
+    };
+}
 
 const flushProgress = computed<FlushProgress[]>(() => {
     if (props.measurements) {
@@ -293,6 +354,7 @@ function openAddMeasurementModal() {
         height_cm: '',
         width_cm: '',
         cap_diameter_cm: '',
+        pin_measurements: [],
         fruiting_body_count: '',
         bags_harvested: '',
         notes: '',
@@ -309,6 +371,7 @@ function openEditMeasurementModal(m: MushroomMeasurement) {
         height_cm: m.height_cm ?? '',
         width_cm: m.width_cm ?? '',
         cap_diameter_cm: m.cap_diameter_cm ?? '',
+        pin_measurements: m.pin_measurements ? [...m.pin_measurements] : [],
         fruiting_body_count: m.fruiting_body_count ?? '',
         bags_harvested: m.bags_harvested ?? '',
         notes: m.notes ?? '',
@@ -339,6 +402,10 @@ async function saveMeasurement() {
         height_cm: parseOptionalNumber(measureForm.value.height_cm),
         width_cm: parseOptionalNumber(measureForm.value.width_cm),
         cap_diameter_cm: parseOptionalNumber(measureForm.value.cap_diameter_cm),
+        pin_measurements:
+            measureForm.value.pin_measurements.length > 0
+                ? measureForm.value.pin_measurements
+                : null,
         fruiting_body_count: parseOptionalNumber(
             measureForm.value.fruiting_body_count,
         ),
@@ -906,93 +973,359 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                         </tr>
                     </thead>
                     <tbody class="divide-y divide-slate-700/30">
-                        <tr
-                            v-for="m in measurements"
-                            :key="m.id"
-                            class="group hover:bg-muted dark:bg-slate-700/10"
-                        >
-                            <td
-                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
+                        <template v-for="m in measurements" :key="m.id">
+                            <tr
+                                class="group hover:bg-muted dark:bg-slate-700/10"
                             >
-                                {{ formatDate(m.observed_date) }}
-                            </td>
-                            <td class="py-3 pr-4 whitespace-nowrap">
-                                <span
-                                    class="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
+                                <td
+                                    class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
                                 >
-                                    F{{ m.flush_number || 1 }}
-                                </span>
-                            </td>
-                            <td
-                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.bags_harvested ?? '—' }}
-                            </td>
-                            <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.height_cm ?? '—' }}
-                            </td>
-                            <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.width_cm ?? '—' }}
-                            </td>
-                            <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.cap_diameter_cm ?? '—' }}
-                            </td>
-                            <td
-                                class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.fruiting_body_count ?? '—' }}
-                            </td>
-                            <td
-                                class="max-w-xs py-3 pr-4 text-foreground/80 dark:text-slate-300"
-                            >
-                                <span
-                                    v-if="m.notes"
-                                    class="line-clamp-2 text-xs text-muted-foreground dark:text-slate-300"
-                                    :title="m.notes"
-                                >
-                                    {{ m.notes }}
-                                </span>
-                                <span v-else class="text-muted-foreground/60"
-                                    >—</span
-                                >
-                            </td>
-                            <td
-                                class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
-                            >
-                                {{ m.user?.name ?? '—' }}
-                            </td>
-                            <td
-                                v-if="userRole !== 'student'"
-                                class="py-3 text-right whitespace-nowrap"
-                            >
-                                <div
-                                    class="inline-flex items-center justify-end gap-1"
-                                >
-                                    <button
-                                        type="button"
-                                        title="Edit measurement"
-                                        class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-emerald-500/10 hover:text-emerald-400 dark:text-slate-400"
-                                        @click="openEditMeasurementModal(m)"
+                                    <div class="flex items-center gap-2">
+                                        <span>{{
+                                            formatDate(m.observed_date)
+                                        }}</span>
+                                        <button
+                                            v-if="
+                                                m.pin_measurements &&
+                                                m.pin_measurements.length > 0
+                                            "
+                                            type="button"
+                                            class="inline-flex items-center gap-1 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2 py-0.5 text-[11px] font-medium text-emerald-700 transition hover:bg-emerald-500/20 dark:text-emerald-300"
+                                            @click="toggleExpandedPins(m.id)"
+                                        >
+                                            <span>
+                                                {{ m.pin_measurements.length }}
+                                                {{
+                                                    m.pin_measurements
+                                                        .length === 1
+                                                        ? 'pin'
+                                                        : 'pins'
+                                                }}
+                                            </span>
+                                            <ChevronUp
+                                                v-if="
+                                                    expandedPinIds.includes(
+                                                        m.id,
+                                                    )
+                                                "
+                                                class="h-3 w-3"
+                                            />
+                                            <ChevronDown
+                                                v-else
+                                                class="h-3 w-3"
+                                            />
+                                        </button>
+                                    </div>
+                                </td>
+                                <td class="py-3 pr-4 whitespace-nowrap">
+                                    <span
+                                        class="inline-flex items-center rounded-md bg-emerald-500/10 px-2 py-0.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300"
                                     >
-                                        <Pencil class="h-3.5 w-3.5" />
-                                    </button>
-                                    <button
-                                        type="button"
-                                        title="Delete measurement"
-                                        class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-red-500/10 hover:text-red-400 dark:text-slate-500"
-                                        @click="deleteMeasurement(m.id)"
+                                        F{{ m.flush_number || 1 }}
+                                    </span>
+                                </td>
+                                <td
+                                    class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.bags_harvested ?? '—' }}
+                                </td>
+                                <td
+                                    class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.height_cm ?? '—' }}
+                                </td>
+                                <td
+                                    class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.width_cm ?? '—' }}
+                                </td>
+                                <td
+                                    class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.cap_diameter_cm ?? '—' }}
+                                </td>
+                                <td
+                                    class="py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.fruiting_body_count ?? '—' }}
+                                </td>
+                                <td
+                                    class="max-w-xs py-3 pr-4 text-foreground/80 dark:text-slate-300"
+                                >
+                                    <span
+                                        v-if="m.notes"
+                                        class="line-clamp-2 text-xs text-muted-foreground dark:text-slate-300"
+                                        :title="m.notes"
                                     >
-                                        <Trash2 class="h-3.5 w-3.5" />
-                                    </button>
-                                </div>
-                            </td>
-                        </tr>
+                                        {{ m.notes }}
+                                    </span>
+                                    <span
+                                        v-else
+                                        class="text-muted-foreground/60"
+                                        >—</span
+                                    >
+                                </td>
+                                <td
+                                    class="py-3 pr-4 whitespace-nowrap text-foreground/80 dark:text-slate-300"
+                                >
+                                    {{ m.user?.name ?? '—' }}
+                                </td>
+                                <td
+                                    v-if="userRole !== 'student'"
+                                    class="py-3 text-right whitespace-nowrap"
+                                >
+                                    <div
+                                        class="inline-flex items-center justify-end gap-1"
+                                    >
+                                        <button
+                                            type="button"
+                                            title="Edit measurement"
+                                            class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-emerald-500/10 hover:text-emerald-400 dark:text-slate-400"
+                                            @click="openEditMeasurementModal(m)"
+                                        >
+                                            <Pencil class="h-3.5 w-3.5" />
+                                        </button>
+                                        <button
+                                            type="button"
+                                            title="Delete measurement"
+                                            class="rounded-lg p-1.5 text-muted-foreground/80 transition hover:bg-red-500/10 hover:text-red-400 dark:text-slate-500"
+                                            @click="deleteMeasurement(m.id)"
+                                        >
+                                            <Trash2 class="h-3.5 w-3.5" />
+                                        </button>
+                                    </div>
+                                </td>
+                            </tr>
+                            <tr
+                                v-if="
+                                    m.pin_measurements &&
+                                    m.pin_measurements.length > 0 &&
+                                    expandedPinIds.includes(m.id)
+                                "
+                                class="bg-muted/30 dark:bg-slate-900/50"
+                            >
+                                <td
+                                    :colspan="userRole !== 'student' ? 10 : 9"
+                                    class="px-4 py-3"
+                                >
+                                    <div class="space-y-2.5">
+                                        <div
+                                            class="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs"
+                                        >
+                                            <span
+                                                class="font-semibold text-foreground dark:text-white"
+                                            >
+                                                Individual Pin Measurements ({{
+                                                    m.pin_measurements.length
+                                                }})
+                                            </span>
+                                            <span
+                                                v-if="
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxCap !== null
+                                                "
+                                                class="text-amber-700 dark:text-amber-300"
+                                            >
+                                                Largest Cap:
+                                                <strong class="font-mono"
+                                                    >{{
+                                                        getPinMaxes(
+                                                            m.pin_measurements,
+                                                        ).maxCap
+                                                    }}
+                                                    cm</strong
+                                                >
+                                                (Pin #{{
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxCapPin
+                                                }})
+                                            </span>
+                                            <span
+                                                v-if="
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxHeight !== null
+                                                "
+                                                class="text-emerald-700 dark:text-emerald-300"
+                                            >
+                                                Longest Stem:
+                                                <strong class="font-mono"
+                                                    >{{
+                                                        getPinMaxes(
+                                                            m.pin_measurements,
+                                                        ).maxHeight
+                                                    }}
+                                                    cm</strong
+                                                >
+                                                (Pin #{{
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxHeightPin
+                                                }})
+                                            </span>
+                                            <span
+                                                v-if="
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxWidth !== null
+                                                "
+                                                class="text-cyan-700 dark:text-cyan-300"
+                                            >
+                                                Widest Stem:
+                                                <strong class="font-mono"
+                                                    >{{
+                                                        getPinMaxes(
+                                                            m.pin_measurements,
+                                                        ).maxWidth
+                                                    }}
+                                                    cm</strong
+                                                >
+                                                (Pin #{{
+                                                    getPinMaxes(
+                                                        m.pin_measurements,
+                                                    ).maxWidthPin
+                                                }})
+                                            </span>
+                                        </div>
+
+                                        <div
+                                            class="overflow-x-auto rounded-lg border border-border/50 bg-card/60 dark:border-slate-700/50 dark:bg-slate-800/40"
+                                        >
+                                            <table class="w-full text-xs">
+                                                <thead>
+                                                    <tr
+                                                        class="border-b border-border/40 text-left text-[11px] text-muted-foreground dark:border-slate-700/50"
+                                                    >
+                                                        <th class="px-3 py-1.5">
+                                                            Pin
+                                                        </th>
+                                                        <th class="px-3 py-1.5">
+                                                            Stem Length (cm)
+                                                        </th>
+                                                        <th class="px-3 py-1.5">
+                                                            Stem Width (cm)
+                                                        </th>
+                                                        <th class="px-3 py-1.5">
+                                                            Cap Diameter (cm)
+                                                        </th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody
+                                                    class="divide-y divide-border/30 dark:divide-slate-700/30"
+                                                >
+                                                    <tr
+                                                        v-for="(
+                                                            pin, pinIdx
+                                                        ) in m.pin_measurements"
+                                                        :key="pinIdx"
+                                                    >
+                                                        <td
+                                                            class="px-3 py-1.5 font-mono text-muted-foreground"
+                                                        >
+                                                            #{{ pinIdx + 1 }}
+                                                        </td>
+                                                        <td
+                                                            class="px-3 py-1.5 font-mono"
+                                                            :class="
+                                                                pin.height_cm !==
+                                                                    null &&
+                                                                pin.height_cm ===
+                                                                    getPinMaxes(
+                                                                        m.pin_measurements,
+                                                                    ).maxHeight
+                                                                    ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                                                                    : 'text-foreground/80 dark:text-slate-300'
+                                                            "
+                                                        >
+                                                            {{
+                                                                pin.height_cm ??
+                                                                '—'
+                                                            }}
+                                                            <span
+                                                                v-if="
+                                                                    pin.height_cm !==
+                                                                        null &&
+                                                                    pin.height_cm ===
+                                                                        getPinMaxes(
+                                                                            m.pin_measurements,
+                                                                        )
+                                                                            .maxHeight
+                                                                "
+                                                                class="ml-1 rounded bg-emerald-500/15 px-1 py-0.5 text-[10px]"
+                                                                >Longest</span
+                                                            >
+                                                        </td>
+                                                        <td
+                                                            class="px-3 py-1.5 font-mono"
+                                                            :class="
+                                                                pin.width_cm !==
+                                                                    null &&
+                                                                pin.width_cm ===
+                                                                    getPinMaxes(
+                                                                        m.pin_measurements,
+                                                                    ).maxWidth
+                                                                    ? 'font-semibold text-cyan-600 dark:text-cyan-400'
+                                                                    : 'text-foreground/80 dark:text-slate-300'
+                                                            "
+                                                        >
+                                                            {{
+                                                                pin.width_cm ??
+                                                                '—'
+                                                            }}
+                                                            <span
+                                                                v-if="
+                                                                    pin.width_cm !==
+                                                                        null &&
+                                                                    pin.width_cm ===
+                                                                        getPinMaxes(
+                                                                            m.pin_measurements,
+                                                                        )
+                                                                            .maxWidth
+                                                                "
+                                                                class="ml-1 rounded bg-cyan-500/15 px-1 py-0.5 text-[10px]"
+                                                                >Widest</span
+                                                            >
+                                                        </td>
+                                                        <td
+                                                            class="px-3 py-1.5 font-mono"
+                                                            :class="
+                                                                pin.cap_diameter_cm !==
+                                                                    null &&
+                                                                pin.cap_diameter_cm ===
+                                                                    getPinMaxes(
+                                                                        m.pin_measurements,
+                                                                    ).maxCap
+                                                                    ? 'font-semibold text-amber-600 dark:text-amber-400'
+                                                                    : 'text-foreground/80 dark:text-slate-300'
+                                                            "
+                                                        >
+                                                            {{
+                                                                pin.cap_diameter_cm ??
+                                                                '—'
+                                                            }}
+                                                            <span
+                                                                v-if="
+                                                                    pin.cap_diameter_cm !==
+                                                                        null &&
+                                                                    pin.cap_diameter_cm ===
+                                                                        getPinMaxes(
+                                                                            m.pin_measurements,
+                                                                        ).maxCap
+                                                                "
+                                                                class="ml-1 rounded bg-amber-500/15 px-1 py-0.5 text-[10px]"
+                                                                >Largest</span
+                                                            >
+                                                        </td>
+                                                    </tr>
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    </div>
+                                </td>
+                            </tr>
+                        </template>
                     </tbody>
                 </table>
             </div>
@@ -1212,15 +1545,22 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             </div>
                         </div>
                         <HarvestPinCalculator
+                            :key="editingMeasurementId ?? 'new'"
                             :fruiting-body-count="
                                 measureForm.fruiting_body_count
                             "
+                            :initial-pins="measureForm.pin_measurements"
                             @update:averages="
                                 (avgs) => {
                                     measureForm.height_cm = avgs.height_cm;
                                     measureForm.width_cm = avgs.width_cm;
                                     measureForm.cap_diameter_cm =
                                         avgs.cap_diameter_cm;
+                                }
+                            "
+                            @update:pins="
+                                (pins) => {
+                                    measureForm.pin_measurements = pins;
                                 }
                             "
                             @apply-count="

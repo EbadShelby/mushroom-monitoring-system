@@ -181,6 +181,12 @@ export interface HistoricalChartPoint {
     soil_moisture?: number | null;
 }
 
+export interface PinMeasurement {
+    height_cm: number | null;
+    width_cm: number | null;
+    cap_diameter_cm: number | null;
+}
+
 export interface MushroomMeasurement {
     id: number;
     growing_cycle_id: number;
@@ -192,6 +198,7 @@ export interface MushroomMeasurement {
     height_cm: number | null;
     width_cm: number | null;
     cap_diameter_cm: number | null;
+    pin_measurements?: PinMeasurement[] | null;
     fruiting_body_count: number | null;
     bags_harvested: number | null;
     notes: string | null;

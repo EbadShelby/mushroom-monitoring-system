@@ -35,7 +35,12 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import * as cyclesApi from '@/routes/cycles';
-import type { FlushProgress, GrowingCycle, Paginated } from '@/types';
+import type {
+    FlushProgress,
+    GrowingCycle,
+    Paginated,
+    PinMeasurement,
+} from '@/types';
 
 defineOptions({
     layout: {
@@ -449,6 +454,7 @@ const endHarvestForm = ref({
     height_cm: '' as string | number,
     width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
+    pin_measurements: [] as PinMeasurement[],
     harvest_notes: '',
 });
 
@@ -459,6 +465,7 @@ const hasEndHarvestInput = computed(
         String(endHarvestForm.value.height_cm).trim() !== '' ||
         String(endHarvestForm.value.width_cm).trim() !== '' ||
         String(endHarvestForm.value.cap_diameter_cm).trim() !== '' ||
+        endHarvestForm.value.pin_measurements.length > 0 ||
         endHarvestForm.value.harvest_notes.trim() !== '',
 );
 
@@ -472,6 +479,7 @@ function endCycle(cycle: GrowingCycle) {
         height_cm: '',
         width_cm: '',
         cap_diameter_cm: '',
+        pin_measurements: [],
         harvest_notes: '',
     };
 }
@@ -518,6 +526,10 @@ async function confirmEndCycle() {
                   cap_diameter_cm:
                       String(endHarvestForm.value.cap_diameter_cm).trim() !== ''
                           ? Number(endHarvestForm.value.cap_diameter_cm)
+                          : null,
+                  pin_measurements:
+                      endHarvestForm.value.pin_measurements.length > 0
+                          ? endHarvestForm.value.pin_measurements
                           : null,
                   harvest_notes: endHarvestForm.value.harvest_notes.trim() || null,
               }
@@ -580,6 +592,7 @@ const measurementForm = ref({
     height_cm: '' as string | number,
     width_cm: '' as string | number,
     cap_diameter_cm: '' as string | number,
+    pin_measurements: [] as PinMeasurement[],
     notes: '',
 });
 
@@ -593,6 +606,7 @@ function openMeasurementModal(cycle: GrowingCycle) {
         height_cm: '',
         width_cm: '',
         cap_diameter_cm: '',
+        pin_measurements: [],
         notes: '',
     };
 }
@@ -638,6 +652,10 @@ async function submitMeasurement() {
             cap_diameter_cm:
                 String(measurementForm.value.cap_diameter_cm).trim() !== ''
                     ? Number(measurementForm.value.cap_diameter_cm)
+                    : null,
+            pin_measurements:
+                measurementForm.value.pin_measurements.length > 0
+                    ? measurementForm.value.pin_measurements
                     : null,
             notes: measurementForm.value.notes.trim() || null,
         });
@@ -2084,6 +2102,11 @@ function formatDate(d: string | null) {
                                     avgs.cap_diameter_cm;
                             }
                         "
+                        @update:pins="
+                            (pins) => {
+                                measurementForm.pin_measurements = pins;
+                            }
+                        "
                         @apply-count="
                             (count) => {
                                 measurementForm.fruiting_body_count = count;
@@ -2351,6 +2374,11 @@ function formatDate(d: string | null) {
                                     endHarvestForm.width_cm = avgs.width_cm;
                                     endHarvestForm.cap_diameter_cm =
                                         avgs.cap_diameter_cm;
+                                }
+                            "
+                            @update:pins="
+                                (pins) => {
+                                    endHarvestForm.pin_measurements = pins;
                                 }
                             "
                             @apply-count="

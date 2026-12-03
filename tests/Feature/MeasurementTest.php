@@ -115,11 +115,37 @@ test('faculty can log a second flush harvest measurement', function () {
             'height_cm' => 7.0,
             'width_cm' => 4.2,
             'cap_diameter_cm' => 5.5,
+            'pin_measurements' => [
+                ['height_cm' => 6.2, 'width_cm' => 1.1, 'cap_diameter_cm' => 5.0],
+                ['height_cm' => 7.8, 'width_cm' => 1.4, 'cap_diameter_cm' => 6.0],
+            ],
             'notes' => 'Bag #1 second flush',
         ])
         ->assertSuccessful()
         ->assertJsonPath('measurement.flush_number', 2)
-        ->assertJsonPath('measurement.bags_harvested', 1);
+        ->assertJsonPath('measurement.bags_harvested', 1)
+        ->assertJsonCount(2, 'measurement.pin_measurements')
+        ->assertJsonPath('measurement.pin_measurements.1.cap_diameter_cm', 6);
+
+    $measurement = MushroomMeasurement::latest('id')->first();
+
+    $this->actingAs($faculty)
+        ->putJson("/api/measurements/{$measurement->id}", [
+            'observed_date' => now()->toDateString(),
+            'flush_number' => 2,
+            'height_cm' => 7.2,
+            'width_cm' => 1.3,
+            'cap_diameter_cm' => 6.2,
+            'pin_measurements' => [
+                ['height_cm' => 6.2, 'width_cm' => 1.1, 'cap_diameter_cm' => 5.0],
+                ['height_cm' => 8.2, 'width_cm' => 1.5, 'cap_diameter_cm' => 7.4],
+            ],
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('measurement.pin_measurements.1.cap_diameter_cm', 7.4);
+
+    expect($measurement->fresh()->pin_measurements)->toHaveCount(2)
+        ->and($measurement->fresh()->pin_measurements[1]['cap_diameter_cm'])->toBe(7.4);
 });
 
 test('measurement width_cm cannot be negative', function () {
