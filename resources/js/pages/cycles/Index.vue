@@ -18,6 +18,7 @@ import {
     Ruler,
     BarChart3,
     MoreHorizontal,
+    RotateCcw,
 } from '@lucide/vue';
 import type { ApexOptions } from 'apexcharts';
 import axios from 'axios';
@@ -445,6 +446,7 @@ const FLUSH_OPTIONS = [1, 2, 3, 4, 5, 6];
 
 const actioning = ref<number | null>(null);
 const pendingCancelCycle = ref<GrowingCycle | null>(null);
+const pendingReactivateCycle = ref<GrowingCycle | null>(null);
 const endingCycle = ref<GrowingCycle | null>(null);
 const endHarvestForm = ref({
     observed_date: new Date().toISOString().split('T')[0],
@@ -556,6 +558,46 @@ async function confirmEndCycle() {
 
 function cancelCycle(cycle: GrowingCycle) {
     pendingCancelCycle.value = cycle;
+}
+
+function reactivateCycle(cycle: GrowingCycle) {
+    if (props.hasActiveCycle) {
+        toast.error(
+            'End or cancel the active growing cycle before reactivating this one.',
+        );
+
+        return;
+    }
+
+    pendingReactivateCycle.value = cycle;
+}
+
+async function confirmReactivateCycle() {
+    const cycle = pendingReactivateCycle.value;
+
+    if (!cycle) {
+        return;
+    }
+
+    actioning.value = cycle.id;
+
+    try {
+        await axios.put(`/api/cycles/${cycle.id}`, {
+            status: 'active',
+            end_date: null,
+        });
+        toast.success('Cycle reactivated');
+        pendingReactivateCycle.value = null;
+        router.reload({
+            only: ['cycles', 'comparableCycles', 'hasActiveCycle'],
+        });
+    } catch (e: any) {
+        toast.error(
+            e.response?.data?.message || 'Failed to reactivate growing cycle',
+        );
+    } finally {
+        actioning.value = null;
+    }
 }
 
 async function confirmCancelCycle() {
@@ -1507,6 +1549,31 @@ function formatDate(d: string | null) {
                                                 />
                                                 Edit Cycle
                                             </DropdownMenuItem>
+                                            <template
+                                                v-if="cycle.status !== 'active'"
+                                            >
+                                                <DropdownMenuSeparator />
+                                                <DropdownMenuItem
+                                                    :disabled="
+                                                        hasActiveCycle ||
+                                                        actioning === cycle.id
+                                                    "
+                                                    :title="
+                                                        hasActiveCycle
+                                                            ? 'End or cancel the active cycle before reactivating'
+                                                            : 'Set this cycle back to active'
+                                                    "
+                                                    class="cursor-pointer gap-2 text-emerald-600 focus:text-emerald-600 dark:text-emerald-400 dark:focus:text-emerald-400"
+                                                    @select="
+                                                        reactivateCycle(cycle)
+                                                    "
+                                                >
+                                                    <RotateCcw
+                                                        class="h-4 w-4"
+                                                    />
+                                                    Reactivate Cycle
+                                                </DropdownMenuItem>
+                                            </template>
                                             <template
                                                 v-if="cycle.status === 'active'"
                                             >
@@ -3149,7 +3216,7 @@ function formatDate(d: string | null) {
         title="Cancel Growing Cycle?"
         :description="
             pendingCancelCycle
-                ? `Cancel “${pendingCancelCycle.name}”? This cannot be undone.`
+                ? `Cancel “${pendingCancelCycle.name}”? You can reactivate it later if no other cycle is active.`
                 : ''
         "
         confirm-label="Cancel Cycle"
@@ -3157,5 +3224,19 @@ function formatDate(d: string | null) {
         :loading="actioning !== null"
         @confirm="confirmCancelCycle"
         @cancel="pendingCancelCycle = null"
+    />
+
+    <ConfirmDialog
+        :open="pendingReactivateCycle !== null"
+        title="Reactivate Growing Cycle?"
+        :description="
+            pendingReactivateCycle
+                ? `Set “${pendingReactivateCycle.name}” back to Active? Its end date will be cleared and automated sensor monitoring and alerts will resume.`
+                : ''
+        "
+        confirm-label="Reactivate Cycle"
+        :loading="actioning !== null"
+        @confirm="confirmReactivateCycle"
+        @cancel="pendingReactivateCycle = null"
     />
 </template>

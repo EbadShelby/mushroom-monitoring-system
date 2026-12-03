@@ -829,3 +829,27 @@ test('growing cycle detail orders snapshots newest first matching growth camera 
             )
         );
 });
+
+test('can reactivate a completed cycle and clear end date when no other cycle is active', function () {
+    $user = User::factory()->create(['role' => 'faculty']);
+
+    $completed = GrowingCycle::create([
+        'name' => 'Accidentally Completed',
+        'mushroom_variety' => 'White Oyster Mushroom',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->subDays(10)->toDateString(),
+        'end_date' => now()->toDateString(),
+        'status' => 'completed',
+    ]);
+
+    $this->actingAs($user)
+        ->putJson("/api/cycles/{$completed->id}", [
+            'status' => 'active',
+        ])
+        ->assertSuccessful()
+        ->assertJsonPath('cycle.status', 'active')
+        ->assertJsonPath('cycle.end_date', null);
+
+    expect($completed->fresh()->status)->toBe('active')
+        ->and($completed->fresh()->end_date)->toBeNull();
+});

@@ -132,25 +132,9 @@ function averageColumn(
     return Math.round((sum / values.length) * 10) / 10;
 }
 
-function maxColumn(
-    key: 'height_cm' | 'width_cm' | 'cap_diameter_cm',
-): number | null {
-    const values = columnValues(key);
-
-    if (values.length === 0) {
-        return null;
-    }
-
-    return Math.max(...values);
-}
-
 const avgHeight = computed(() => averageColumn('height_cm'));
 const avgWidth = computed(() => averageColumn('width_cm'));
 const avgCap = computed(() => averageColumn('cap_diameter_cm'));
-
-const maxHeight = computed(() => maxColumn('height_cm'));
-const maxWidth = computed(() => maxColumn('width_cm'));
-const maxCap = computed(() => maxColumn('cap_diameter_cm'));
 
 const normalizedPins = computed<PinMeasurement[]>(() => {
     const list: PinMeasurement[] = [];
@@ -259,7 +243,9 @@ function handleCapEnter(index: number) {
                 </button>
             </div>
 
-            <div class="max-h-48 space-y-1.5 overflow-y-auto pr-1">
+            <div
+                class="max-h-48 space-y-1.5 overflow-y-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+            >
                 <div
                     class="grid grid-cols-[2rem_1fr_1fr_1fr_1.75rem] items-center gap-1.5 text-[10px] font-semibold tracking-wider text-muted-foreground uppercase"
                 >
@@ -284,24 +270,24 @@ function handleCapEnter(index: number) {
                         type="number"
                         step="0.1"
                         min="0"
-                        placeholder="5.5"
-                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        placeholder="0.0"
+                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/40 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     />
                     <input
                         v-model="row.width_cm"
                         type="number"
                         step="0.1"
                         min="0"
-                        placeholder="1.2"
-                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        placeholder="0.0"
+                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/40 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                     />
                     <input
                         v-model="row.cap_diameter_cm"
                         type="number"
                         step="0.1"
                         min="0"
-                        placeholder="6.0"
-                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
+                        placeholder="0.0"
+                        class="w-full rounded-lg border border-border/60 bg-background px-2 py-1 text-xs text-foreground placeholder:text-muted-foreground/40 focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-900 dark:text-white"
                         @keydown.enter.prevent="handleCapEnter(idx)"
                     />
                     <button
@@ -325,34 +311,14 @@ function handleCapEnter(index: number) {
                     Add Pin
                 </button>
 
-                <div class="flex flex-wrap items-center gap-2 text-[11px]">
-                    <span
-                        v-if="hasAnyValue"
-                        class="font-mono text-muted-foreground"
-                    >
-                        Avg:
-                        {{ avgHeight !== null ? avgHeight : '—' }} /
-                        {{ avgWidth !== null ? avgWidth : '—' }} /
-                        {{ avgCap !== null ? avgCap : '—' }} cm
-                    </span>
-                    <span
-                        v-if="hasAnyValue"
-                        class="font-mono text-emerald-600 dark:text-emerald-400"
-                    >
-                        Highest:
-                        {{ maxHeight !== null ? maxHeight : '—' }} /
-                        {{ maxWidth !== null ? maxWidth : '—' }} /
-                        {{ maxCap !== null ? maxCap : '—' }} cm
-                    </span>
-                    <button
-                        v-if="hasAnyValue && !currentCountMatches"
-                        type="button"
-                        class="rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
-                        @click="emit('apply-count', filledPinCount)"
-                    >
-                        Set Fruiting Bodies = {{ filledPinCount }}
-                    </button>
-                </div>
+                <button
+                    v-if="hasAnyValue && !currentCountMatches"
+                    type="button"
+                    class="rounded-md border border-border/60 bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition hover:border-emerald-500/50 hover:text-emerald-600 dark:hover:text-emerald-400"
+                    @click="emit('apply-count', filledPinCount)"
+                >
+                    Set Fruiting Bodies = {{ filledPinCount }}
+                </button>
             </div>
         </div>
     </div>

@@ -271,11 +271,17 @@ class GrowingCycleController extends Controller
             'notes' => ['nullable', 'string'],
         ]);
 
-        if (($data['status'] ?? null) === 'active' && $cycle->status !== 'active') {
+        $isReactivating = ($data['status'] ?? null) === 'active' && $cycle->status !== 'active';
+
+        if ($isReactivating) {
             if (GrowingCycle::where('status', 'active')->where('id', '!=', $cycle->id)->exists()) {
                 return response()->json([
                     'message' => 'Another growing cycle is already active. Please end or cancel it before reactivating this cycle.',
                 ], 422);
+            }
+
+            if (! array_key_exists('end_date', $data)) {
+                $data['end_date'] = null;
             }
         }
 
@@ -288,7 +294,10 @@ class GrowingCycleController extends Controller
 
         $cycle->update($data);
 
-        UserLog::record('Updated growing cycle', $cycle->name);
+        UserLog::record(
+            $isReactivating ? 'Reactivated growing cycle' : 'Updated growing cycle',
+            $cycle->name,
+        );
 
         return response()->json(['success' => true, 'cycle' => $cycle->fresh()]);
     }

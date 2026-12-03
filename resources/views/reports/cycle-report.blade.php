@@ -150,9 +150,9 @@
                 <th>Harvest Date</th>
                 <th>Flush</th>
                 <th>Bags</th>
-                <th>Stem Length (cm)</th>
-                <th>Stem Width (cm)</th>
-                <th>Cap Diameter (cm)</th>
+                <th>Avg Stem Length (cm)</th>
+                <th>Avg Stem Width (cm)</th>
+                <th>Avg Cap Diameter (cm)</th>
                 <th>Fruiting Bodies</th>
                 <th>Recorded By</th>
                 <th>Notes</th>
