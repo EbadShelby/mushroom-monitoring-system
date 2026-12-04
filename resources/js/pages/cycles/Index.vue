@@ -2051,33 +2051,30 @@ function formatDate(d: string | null) {
                                 class="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground"
                             >
                                 <span>{{ measuringCycle.name }}</span>
-                                <template
-                                    v-if="getTotalBags(measuringCycle) > 0"
+                                <span
+                                    v-for="fp in getFlushProgress(
+                                        measuringCycle,
+                                    )"
+                                    :key="fp.flush_number"
+                                    class="inline-flex items-center overflow-hidden rounded-full border border-emerald-500/30 text-[11px]"
                                 >
                                     <span
-                                        v-if="
-                                            getFlushProgress(measuringCycle)
-                                                .length === 0
-                                        "
-                                        class="inline-flex items-center rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                        class="bg-muted/70 px-2 py-0.5 font-medium text-muted-foreground dark:bg-slate-800 dark:text-slate-400"
                                     >
-                                        F1: 0/{{ getTotalBags(measuringCycle) }}
-                                        bags
+                                        Flush {{ fp.flush_number }}
                                     </span>
                                     <span
-                                        v-for="fp in getFlushProgress(
-                                            measuringCycle,
-                                        )"
-                                        :key="fp.flush_number"
-                                        class="inline-flex items-center rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300"
+                                        class="border-l border-emerald-500/25 bg-emerald-500/15 px-2 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300"
                                     >
-                                        F{{ fp.flush_number }}:
-                                        {{ fp.bags_harvested }}/{{
-                                            getTotalBags(measuringCycle)
+                                        {{ fp.bags_harvested }}
+                                        {{
+                                            fp.bags_harvested === 1
+                                                ? 'bag'
+                                                : 'bags'
                                         }}
-                                        bags
+                                        harvested
                                     </span>
-                                </template>
+                                </span>
                             </div>
                         </div>
                     </div>
@@ -2334,20 +2331,16 @@ function formatDate(d: string | null) {
                                     ? 'record'
                                     : 'records'
                             }}<template
-                                v-if="
-                                    getTotalBags(endingCycle) > 0 &&
-                                    getFlushProgress(endingCycle).length > 0
-                                "
+                                v-if="getFlushProgress(endingCycle).length > 0"
                             >
                                 ({{
                                     getFlushProgress(endingCycle)
                                         .map(
                                             (fp) =>
-                                                `F${fp.flush_number}: ${fp.bags_harvested}/${getTotalBags(endingCycle)}`,
+                                                `Flush ${fp.flush_number}: ${fp.bags_harvested} ${fp.bags_harvested === 1 ? 'bag' : 'bags'} harvested`,
                                         )
                                         .join(' · ')
-                                }}
-                                bags)</template
+                                }})</template
                             >.
                         </span>
                     </div>
@@ -2956,21 +2949,12 @@ function formatDate(d: string | null) {
                                             >
                                                 {{
                                                     row.harvest.flush_progress
-                                                        .map((fp) =>
-                                                            row.harvest
-                                                                .total_bags > 0
-                                                                ? `F${fp.flush_number}: ${fp.bags_harvested}/${row.harvest.total_bags}`
-                                                                : `F${fp.flush_number}: ${fp.bags_harvested}`,
+                                                        .map(
+                                                            (fp) =>
+                                                                `F${fp.flush_number}: ${fp.bags_harvested}`,
                                                         )
                                                         .join(' · ')
                                                 }}
-                                            </template>
-                                            <template
-                                                v-else-if="
-                                                    row.harvest.total_bags > 0
-                                                "
-                                            >
-                                                0/{{ row.harvest.total_bags }}
                                             </template>
                                             <template v-else>—</template>
                                         </td>

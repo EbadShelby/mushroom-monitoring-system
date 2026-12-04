@@ -132,12 +132,15 @@
 <!-- Measurements -->
 @if($measurements->count())
 @php
-    $totalBags = $cycle->totalBags();
     $flushSummary = $measurements
         ->filter(fn ($m) => ($m->bags_harvested ?? 0) > 0)
         ->groupBy(fn ($m) => max(1, (int) ($m->flush_number ?: 1)))
         ->sortKeys()
-        ->map(fn ($group, $flush) => 'Flush ' . $flush . ': ' . (int) $group->sum('bags_harvested') . ($totalBags > 0 ? '/' . $totalBags : '') . ' bags')
+        ->map(function ($group, $flush) {
+            $count = (int) $group->sum('bags_harvested');
+
+            return 'Flush ' . $flush . ': ' . $count . ' ' . ($count === 1 ? 'bag' : 'bags') . ' harvested';
+        })
         ->implode(' · ');
 @endphp
 <div class="section">

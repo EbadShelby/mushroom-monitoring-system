@@ -333,17 +333,6 @@ const flushOptions = computed<number[]>(() => {
     return Array.from({ length: highest }, (_, i) => i + 1);
 });
 
-function flushProgressPct(bagsHarvested: number): number {
-    if (!props.cycle.total_bags) {
-        return 0;
-    }
-
-    return Math.min(
-        100,
-        Math.round((bagsHarvested / props.cycle.total_bags) * 100),
-    );
-}
-
 function suggestedNextFlush(): number {
     const list = flushProgress.value;
 
@@ -857,56 +846,26 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                         Harvest Measurements
                     </h2>
                     <div
-                        v-if="cycle.total_bags > 0"
-                        class="flex flex-wrap items-center gap-2"
-                    >
-                        <div
-                            v-if="flushProgress.length === 0"
-                            class="inline-flex items-center gap-2 rounded-full border border-border/60 bg-muted/40 px-3 py-1 text-xs font-medium text-muted-foreground"
-                        >
-                            <span>Flush 1: 0/{{ cycle.total_bags }} bags</span>
-                            <span
-                                class="h-1.5 w-12 overflow-hidden rounded-full bg-muted-foreground/20"
-                            >
-                                <span
-                                    class="block h-full w-0 rounded-full bg-emerald-500"
-                                />
-                            </span>
-                        </div>
-                        <div
-                            v-for="fp in flushProgress"
-                            :key="fp.flush_number"
-                            class="inline-flex items-center gap-2 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-700 dark:text-emerald-300"
-                        >
-                            <span>
-                                Flush {{ fp.flush_number }}:
-                                {{ fp.bags_harvested }}/{{ cycle.total_bags }}
-                                bags
-                            </span>
-                            <span
-                                class="h-1.5 w-12 overflow-hidden rounded-full bg-emerald-500/20"
-                            >
-                                <span
-                                    class="block h-full rounded-full bg-emerald-500 transition-all"
-                                    :style="{
-                                        width: `${flushProgressPct(fp.bags_harvested)}%`,
-                                    }"
-                                />
-                            </span>
-                        </div>
-                    </div>
-                    <div
-                        v-else-if="flushProgress.length > 0"
+                        v-if="flushProgress.length > 0"
                         class="flex flex-wrap items-center gap-2"
                     >
                         <span
                             v-for="fp in flushProgress"
                             :key="fp.flush_number"
-                            class="inline-flex items-center rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-xs font-medium text-emerald-700 dark:text-emerald-300"
+                            class="inline-flex items-center overflow-hidden rounded-full border border-emerald-500/30 text-xs"
                         >
-                            Flush {{ fp.flush_number }}:
-                            {{ fp.bags_harvested }}
-                            {{ fp.bags_harvested === 1 ? 'bag' : 'bags' }}
+                            <span
+                                class="bg-muted/70 px-2.5 py-0.5 font-medium text-muted-foreground dark:bg-slate-800/90 dark:text-slate-400"
+                            >
+                                Flush {{ fp.flush_number }}
+                            </span>
+                            <span
+                                class="border-l border-emerald-500/25 bg-emerald-500/15 px-2.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300"
+                            >
+                                {{ fp.bags_harvested }}
+                                {{ fp.bags_harvested === 1 ? 'bag' : 'bags' }}
+                                harvested
+                            </span>
                         </span>
                     </div>
                 </div>
@@ -1203,22 +1162,17 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                 }}
                             </h2>
                             <p
-                                v-if="cycle.total_bags > 0"
+                                v-if="flushProgress.length > 0"
                                 class="mt-0.5 text-xs text-muted-foreground dark:text-slate-400"
                             >
-                                <template v-if="flushProgress.length === 0">
-                                    Flush 1: 0/{{ cycle.total_bags }} bags
-                                </template>
-                                <template v-else>
-                                    {{
-                                        flushProgress
-                                            .map(
-                                                (fp) =>
-                                                    `Flush ${fp.flush_number}: ${fp.bags_harvested}/${cycle.total_bags} bags`,
-                                            )
-                                            .join(' · ')
-                                    }}
-                                </template>
+                                {{
+                                    flushProgress
+                                        .map(
+                                            (fp) =>
+                                                `Flush ${fp.flush_number}: ${fp.bags_harvested} ${fp.bags_harvested === 1 ? 'bag' : 'bags'} harvested`,
+                                        )
+                                        .join(' · ')
+                                }}
                             </p>
                         </div>
                         <button
