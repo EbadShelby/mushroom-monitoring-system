@@ -6,6 +6,7 @@ import {
     XCircle,
     Clock,
     ChevronLeft,
+    ChevronRight,
     Eye,
     FileText,
     Thermometer,
@@ -24,7 +25,7 @@ import {
 } from '@lucide/vue';
 import type { ApexOptions } from 'apexcharts';
 import axios from 'axios';
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { toast } from 'vue-sonner';
 import VueApexCharts from 'vue3-apexcharts';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
@@ -495,13 +496,6 @@ async function confirmDeleteItem() {
     }
 }
 
-// ── Lightbox ───────────────────────────────────────────────────────────────────
-const lightboxSrc = ref<string | null>(null);
-
-function openLightbox(snap: CameraSnapshot) {
-    lightboxSrc.value = `/storage/${snap.file_path}`;
-}
-
 // ── Snapshot grouping ─────────────────────────────────────────────────────────
 const groupedSnapshots = computed(() => {
     const snaps = props.snapshots ?? [];
@@ -520,6 +514,59 @@ const groupedSnapshots = computed(() => {
     return Array.from(map.entries())
         .sort(([a], [b]) => b.localeCompare(a))
         .map(([date, items]) => ({ date, items }));
+});
+
+const orderedSnapshots = computed(() =>
+    groupedSnapshots.value.flatMap((g) => g.items),
+);
+
+// ── Lightbox ───────────────────────────────────────────────────────────────────
+const lightboxSnap = ref<CameraSnapshot | null>(null);
+const lightboxIdx = ref(0);
+
+function openLightbox(snap: CameraSnapshot) {
+    lightboxSnap.value = snap;
+    lightboxIdx.value = orderedSnapshots.value.findIndex(
+        (s) => s.id === snap.id,
+    );
+}
+
+function lightboxPrev() {
+    if (lightboxIdx.value > 0) {
+        lightboxIdx.value--;
+        lightboxSnap.value = orderedSnapshots.value[lightboxIdx.value];
+    }
+}
+
+function lightboxNext() {
+    if (lightboxIdx.value < orderedSnapshots.value.length - 1) {
+        lightboxIdx.value++;
+        lightboxSnap.value = orderedSnapshots.value[lightboxIdx.value];
+    }
+}
+
+function handleLightboxKeydown(e: KeyboardEvent) {
+    if (!lightboxSnap.value) {
+        return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        lightboxPrev();
+    } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        lightboxNext();
+    } else if (e.key === 'Escape') {
+        lightboxSnap.value = null;
+    }
+}
+
+onMounted(() => {
+    window.addEventListener('keydown', handleLightboxKeydown);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('keydown', handleLightboxKeydown);
 });
 
 const snapshotNumberMap = computed(() => {
@@ -1760,22 +1807,71 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
             leave-to-class="opacity-0"
         >
             <div
-                v-if="lightboxSrc"
+                v-if="lightboxSnap"
                 class="fixed inset-0 z-50 flex items-center justify-center p-4"
-                style="background: rgba(0, 0, 0, 0.9)"
-                @click="lightboxSrc = null"
+                style="background: rgba(0, 0, 0, 0.93)"
+                @click="lightboxSnap = null"
             >
                 <button
-                    class="absolute top-4 right-4 rounded-full bg-card p-2 text-foreground backdrop-blur-sm hover:bg-muted dark:bg-slate-700 dark:bg-slate-800/80 dark:text-white"
+                    type="button"
+                    aria-label="Close lightbox"
+                    class="absolute top-4 right-4 z-10 rounded-full bg-card p-2 text-foreground backdrop-blur-sm hover:bg-muted dark:bg-slate-800/80 dark:text-white"
+                    @click="lightboxSnap = null"
                 >
                     <X class="h-5 w-5" />
                 </button>
-                <img
-                    :src="lightboxSrc"
-                    alt="Full size"
-                    class="max-h-[90vh] max-w-full rounded-2xl shadow-2xl"
+                <button
+                    type="button"
+                    aria-label="Previous photo"
+                    class="absolute left-2 z-10 rounded-full bg-card p-2 text-foreground hover:bg-muted disabled:opacity-30 sm:left-4 dark:bg-slate-800/80 dark:text-white"
+                    :disabled="lightboxIdx <= 0"
+                    @click.stop="lightboxPrev"
+                >
+                    <ChevronLeft class="h-5 w-5" />
+                </button>
+                <div
+                    class="flex max-h-screen max-w-5xl flex-col items-center gap-3 p-4"
                     @click.stop
-                />
+                >
+                    <img
+                        :src="`/storage/${lightboxSnap.file_path}`"
+                        :alt="lightboxSnap.file_name"
+                        class="max-h-[80vh] max-w-full rounded-2xl object-contain shadow-2xl"
+                    />
+                    <div class="text-center">
+                        <p
+                            class="text-sm font-semibold text-foreground dark:text-white"
+                        >
+                            {{ formatDate(lightboxSnap.captured_date ?? null) }}
+                        </p>
+                        <p
+                            v-if="snapshotNumberMap.has(lightboxSnap.id)"
+                            class="text-xs text-muted-foreground dark:text-slate-400"
+                        >
+                            Snapshot {{ snapshotNumberMap.get(lightboxSnap.id) }}
+                        </p>
+                        <p
+                            v-if="lightboxSnap.notes"
+                            class="mt-1 text-sm text-foreground/80 dark:text-slate-300"
+                        >
+                            {{ lightboxSnap.notes }}
+                        </p>
+                    </div>
+                    <p
+                        class="text-xs text-muted-foreground/80 dark:text-slate-500"
+                    >
+                        {{ lightboxIdx + 1 }} / {{ orderedSnapshots.length }}
+                    </p>
+                </div>
+                <button
+                    type="button"
+                    aria-label="Next photo"
+                    class="absolute right-2 z-10 rounded-full bg-card p-2 text-foreground hover:bg-muted disabled:opacity-30 sm:right-4 dark:bg-slate-800/80 dark:text-white"
+                    :disabled="lightboxIdx >= orderedSnapshots.length - 1"
+                    @click.stop="lightboxNext"
+                >
+                    <ChevronRight class="h-5 w-5" />
+                </button>
             </div>
         </Transition>
     </Teleport>

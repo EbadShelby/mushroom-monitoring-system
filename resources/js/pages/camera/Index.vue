@@ -13,7 +13,7 @@ import {
     Loader2,
 } from '@lucide/vue';
 import axios from 'axios';
-import { ref, computed } from 'vue';
+import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { toast } from 'vue-sonner';
 import * as camera from '@/routes/camera';
 import type { CameraSnapshot, GrowingCycle } from '@/types';
@@ -432,12 +432,15 @@ async function confirmDelete() {
 }
 
 // ── Lightbox ──────────────────────────────────────────────────────────────────
+const orderedSnapshots = computed(() =>
+    groupedSnapshots.value.flatMap((g) => g.items),
+);
 const lightboxSnap = ref<CameraSnapshot | null>(null);
 const lightboxIdx = ref(0);
 
 function openLightbox(snap: CameraSnapshot) {
     lightboxSnap.value = snap;
-    lightboxIdx.value = filteredSnapshots.value.findIndex(
+    lightboxIdx.value = orderedSnapshots.value.findIndex(
         (s) => s.id === snap.id,
     );
 }
@@ -445,16 +448,40 @@ function openLightbox(snap: CameraSnapshot) {
 function lightboxPrev() {
     if (lightboxIdx.value > 0) {
         lightboxIdx.value--;
-        lightboxSnap.value = filteredSnapshots.value[lightboxIdx.value];
+        lightboxSnap.value = orderedSnapshots.value[lightboxIdx.value];
     }
 }
 
 function lightboxNext() {
-    if (lightboxIdx.value < filteredSnapshots.value.length - 1) {
+    if (lightboxIdx.value < orderedSnapshots.value.length - 1) {
         lightboxIdx.value++;
-        lightboxSnap.value = filteredSnapshots.value[lightboxIdx.value];
+        lightboxSnap.value = orderedSnapshots.value[lightboxIdx.value];
     }
 }
+
+function handleLightboxKeydown(e: KeyboardEvent) {
+    if (!lightboxSnap.value) {
+        return;
+    }
+
+    if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        lightboxPrev();
+    } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        lightboxNext();
+    } else if (e.key === 'Escape') {
+        lightboxSnap.value = null;
+    }
+}
+
+onMounted(() => {
+    window.addEventListener('keydown', handleLightboxKeydown);
+});
+
+onUnmounted(() => {
+    window.removeEventListener('keydown', handleLightboxKeydown);
+});
 
 function formatDate(d: string | null) {
     if (!d) {
@@ -1016,12 +1043,12 @@ function formatTime(iso: string | null | undefined): string {
                     <p
                         class="text-xs text-muted-foreground/80 dark:text-slate-500"
                     >
-                        {{ lightboxIdx + 1 }} / {{ filteredSnapshots.length }}
+                        {{ lightboxIdx + 1 }} / {{ orderedSnapshots.length }}
                     </p>
                 </div>
                 <button
                     class="absolute right-2 z-10 rounded-full bg-card p-2 text-foreground hover:bg-muted disabled:opacity-30 sm:right-4 dark:bg-slate-800/80 dark:text-white"
-                    :disabled="lightboxIdx === filteredSnapshots.length - 1"
+                    :disabled="lightboxIdx === orderedSnapshots.length - 1"
                     @click.stop="lightboxNext"
                 >
                     <ChevronRight class="h-5 w-5" />
