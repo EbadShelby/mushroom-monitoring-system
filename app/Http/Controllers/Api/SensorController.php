@@ -12,6 +12,7 @@ use App\Services\SmsService;
 use App\Services\ThresholdService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
 
 class SensorController extends Controller
 {
@@ -133,6 +134,114 @@ class SensorController extends Controller
             'alerts_triggered' => $alertsTriggered,
             'commands_applied' => $commandsApplied,
             'recorded_at' => $reading->recorded_at,
+        ], 201);
+    }
+
+    /**
+     * POST /api/sensor-data/batch
+     *
+     * Accepts offline readings buffered on the ESP32 (LittleFS) while Wi-Fi or
+     * internet was unavailable and backfills them into MySQL using their
+     * original recorded_at timestamps. Deduplicates by recorded_at so retries
+     * are idempotent, and intentionally skips live Firebase overwrites, SMS
+     * alerts, and actuator commands so stale data never disrupts live state.
+     */
+    public function storeBatch(Request $request): JsonResponse
+    {
+        $data = $request->validate([
+            'readings' => ['required', 'array', 'min:1', 'max:100'],
+            'readings.*.temperature' => ['nullable', 'numeric', 'min:-20', 'max:80'],
+            'readings.*.humidity' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'readings.*.co2_raw' => ['nullable', 'integer', 'min:0', 'max:4095'],
+            'readings.*.light_level' => ['nullable', 'numeric', 'min:0'],
+            'readings.*.soil_moisture' => ['nullable', 'integer', 'min:0', 'max:100'],
+            'readings.*.soil_status' => ['nullable', 'string', 'in:moist,dry,critical,MOIST,DRY,CRITICAL'],
+            'readings.*.recorded_at' => ['required', 'date', 'after_or_equal:2024-01-01'],
+        ]);
+
+        $activeCycle = GrowingCycle::where('status', 'active')->latest('start_date')->first();
+        $now = now();
+        $appTimezone = (string) config('app.timezone', 'UTC');
+
+        $normalized = [];
+
+        foreach ($data['readings'] as $item) {
+            $recordedAt = Carbon::parse($item['recorded_at'])->timezone($appTimezone);
+
+            if ($recordedAt->gt($now)) {
+                $recordedAt = $now->copy();
+            }
+
+            $normalized[] = [
+                'recorded_at' => $recordedAt->format('Y-m-d H:i:s'),
+                'temperature' => $item['temperature'] ?? null,
+                'humidity' => $item['humidity'] ?? null,
+                'co2_raw' => $item['co2_raw'] ?? null,
+                'light_level' => $item['light_level'] ?? null,
+                'soil_moisture' => $item['soil_moisture'] ?? null,
+                'soil_status' => isset($item['soil_status']) ? strtolower((string) $item['soil_status']) : null,
+            ];
+        }
+
+        $timestamps = array_column($normalized, 'recorded_at');
+
+        if ($timestamps === []) {
+            return response()->json([
+                'success' => true,
+                'inserted' => 0,
+                'skipped' => 0,
+                'cycle_id' => $activeCycle?->id,
+            ], 201);
+        }
+
+        $minTimestamp = min($timestamps);
+        $maxTimestamp = max($timestamps);
+
+        $existingTimestamps = SensorReading::query()
+            ->whereBetween('recorded_at', [$minTimestamp, $maxTimestamp])
+            ->pluck('recorded_at')
+            ->map(static fn ($ts): string => Carbon::parse((string) $ts)->format('Y-m-d H:i:s'))
+            ->flip()
+            ->all();
+
+        $rowsToInsert = [];
+        $seenInBatch = [];
+        $skipped = 0;
+        $nowFormatted = $now->format('Y-m-d H:i:s');
+
+        foreach ($normalized as $entry) {
+            $tsKey = $entry['recorded_at'];
+
+            if (isset($existingTimestamps[$tsKey]) || isset($seenInBatch[$tsKey])) {
+                $skipped++;
+
+                continue;
+            }
+
+            $seenInBatch[$tsKey] = true;
+            $rowsToInsert[] = [
+                'growing_cycle_id' => $activeCycle?->id,
+                'temperature' => $entry['temperature'],
+                'humidity' => $entry['humidity'],
+                'co2_raw' => $entry['co2_raw'],
+                'light_level' => $entry['light_level'],
+                'soil_moisture' => $entry['soil_moisture'],
+                'soil_status' => $entry['soil_status'],
+                'recorded_at' => $tsKey,
+                'created_at' => $nowFormatted,
+                'updated_at' => $nowFormatted,
+            ];
+        }
+
+        if ($rowsToInsert !== []) {
+            SensorReading::insert($rowsToInsert);
+        }
+
+        return response()->json([
+            'success' => true,
+            'inserted' => count($rowsToInsert),
+            'skipped' => $skipped,
+            'cycle_id' => $activeCycle?->id,
         ], 201);
     }
 }

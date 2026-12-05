@@ -18,6 +18,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(VerifyDeviceToken::class)->group(function () {
     Route::post('/sensor-data', [SensorController::class, 'store']);
+    Route::post('/sensor-data/batch', [SensorController::class, 'storeBatch']);
     Route::get('/actuator-commands', [ActuatorController::class, 'getPending']);
 });
 
