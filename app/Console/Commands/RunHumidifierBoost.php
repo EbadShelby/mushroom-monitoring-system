@@ -87,7 +87,7 @@ class RunHumidifierBoost extends Command
         Cache::put(
             ThresholdService::BOOST_UNTIL_KEY,
             now()->addMinutes($durationMinutes)->getTimestamp(),
-            now()->addMinutes($durationMinutes + 5),
+            now()->addMinutes(max(60, $durationMinutes + 5)),
         );
 
         $firebase->setActuator('humidifier', 'on');

@@ -5,6 +5,7 @@ use App\Models\GrowingCycle;
 use App\Models\SensorReading;
 use App\Models\Setting;
 use App\Services\FirebaseService;
+use App\Services\HumidifierMistService;
 use App\Services\SmsService;
 use App\Services\ThresholdService;
 
@@ -110,6 +111,87 @@ test('humidifier shuts off immediately as a fail-safe when DHT22 reports null hu
 
     expect($offResult['commands']['humidifier'])->toBeNull()
         ->and($offResult['alerts'])->toBeEmpty();
+});
+
+test('stale humidifier on log is reconciled to off when firebase explicitly reports off', function () {
+    config()->set('services.device.token', 'secret-device-token');
+
+    $cycle = GrowingCycle::create([
+        'name' => 'Reconcile Cycle',
+        'mushroom_variety' => 'Gray Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->toDateString(),
+        'status' => 'active',
+    ]);
+
+    // Simulate a phantom unclosed "on" log (e.g. from a past Firebase write timeout)
+    ActuatorLog::create([
+        'actuator' => 'humidifier',
+        'action' => 'on',
+        'trigger' => 'automatic',
+        'triggered_by' => 'scheduled_boost',
+        'triggered_at' => now()->subMinutes(5),
+    ]);
+
+    // Tank already drained in logs, but relay is actually OFF in Firebase
+    Setting::set(HumidifierMistService::REFILLED_AT_KEY, now()->subHours(8)->toIso8601String());
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->once();
+    $firebase->shouldReceive('getActuators')->once()->andReturn(['humidifier' => 'off', 'led' => 'on']);
+    $firebase->shouldNotReceive('setActuator');
+    app()->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldNotReceive('sendAlert');
+    app()->instance(SmsService::class, $sms);
+
+    $this->postJson('/api/sensor-data', [
+        'temperature' => 27.0,
+        'humidity' => 86.0,
+        'co2_raw' => 600,
+        'light_level' => 300,
+        'soil_moisture' => 65,
+        'soil_status' => 'moist',
+    ], ['X-Device-Token' => 'secret-device-token'])
+        ->assertCreated();
+
+    $latest = ActuatorLog::where('actuator', 'humidifier')
+        ->orderByDesc('triggered_at')
+        ->orderByDesc('id')
+        ->first();
+
+    expect($latest)->not->toBeNull()
+        ->and($latest->action)->toBe('off')
+        ->and($latest->triggered_by)->toBe('state_sync');
+});
+
+test('stale humidifier on log is not reconciled when firebase is unreachable or log is brand new', function () {
+    ActuatorLog::create([
+        'actuator' => 'humidifier',
+        'action' => 'on',
+        'trigger' => 'automatic',
+        'triggered_by' => 'scheduled_boost',
+        'triggered_at' => now()->subMinutes(5),
+    ]);
+
+    // Empty actuator map means Firebase was unreachable — do not assume OFF
+    $unreachableResult = thresholdServiceWithActuators([])->evaluate(['humidity' => 86.0]);
+    expect($unreachableResult['reconcile'])->toBeEmpty();
+
+    ActuatorLog::query()->delete();
+
+    // Brand-new (<15s) "on" log should not be prematurely closed
+    ActuatorLog::create([
+        'actuator' => 'humidifier',
+        'action' => 'on',
+        'trigger' => 'manual',
+        'triggered_by' => 'System Admin',
+        'triggered_at' => now()->subSeconds(5),
+    ]);
+
+    $freshResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['humidity' => 86.0]);
+    expect($freshResult['reconcile'])->toBeEmpty();
 });
 
 test('high temperature and CO2 only raise alerts without actuator commands', function () {

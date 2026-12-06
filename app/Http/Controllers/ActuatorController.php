@@ -10,6 +10,7 @@ use App\Services\HumidifierMistService;
 use App\Services\ThresholdService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -116,6 +117,10 @@ class ActuatorController extends Controller
 
         // Write command to Firebase via FirebaseService (handles auth + correct serialization)
         $this->firebase->setActuator($actuator, $action);
+
+        if ($actuator === 'humidifier' && $action === 'off') {
+            Cache::forget(ThresholdService::BOOST_UNTIL_KEY);
+        }
 
         // Log the manual toggle
         ActuatorLog::create([

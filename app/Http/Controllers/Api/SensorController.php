@@ -74,6 +74,16 @@ class SensorController extends Controller
         // ── 4. Evaluate thresholds ─────────────────────────────────────────────
         $result = $this->threshold->evaluate($data, $activeCycle, $reading->id);
 
+        // Close any stale "on" log when Firebase explicitly confirms the actuator is already "off"
+        foreach ($result['reconcile'] as $actuator => $reconciledState) {
+            $this->threshold->logActuatorCommand(
+                actuator: $actuator,
+                action: $reconciledState,
+                trigger: 'automatic',
+                triggeredBy: 'state_sync',
+            );
+        }
+
         // ── 5. Dispatch SMS alerts ─────────────────────────────────────────────
         // Environmental SMS alerts only run during an active growing cycle so
         // an empty/idle chamber does not burn SMS credits.

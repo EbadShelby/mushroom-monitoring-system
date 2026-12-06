@@ -194,7 +194,8 @@ class ThresholdService
      * @param  int|null  $currentReadingId  ID of the just-persisted reading (excluded when looking up prior readings)
      * @return array{
      *   alerts: list<array{sensor: string, value: float|int, threshold: string, message: string}>,
-     *   commands: array{humidifier: string|null}
+     *   commands: array{humidifier: string|null},
+     *   reconcile: array<string, string>
      * }
      */
     public function evaluate(array $reading, ?GrowingCycle $cycle = null, ?int $currentReadingId = null): array
@@ -213,6 +214,7 @@ class ThresholdService
 
         $lastHumidifierLog = ActuatorLog::where('actuator', 'humidifier')
             ->latest('triggered_at')
+            ->orderByDesc('id')
             ->first();
 
         // 1. Check max runtime limit (if currently ON)
@@ -463,11 +465,23 @@ class ThresholdService
             }
         }
 
+        $reconcile = [];
+
+        if (! $humidifierCurrentlyOn
+            && ($currentActuators['humidifier'] ?? null) === 'off'
+            && $desiredHumidifier === null
+            && $lastHumidifierLog !== null
+            && $lastHumidifierLog->action === 'on'
+            && $lastHumidifierLog->triggered_at->lte(now()->subSeconds(15))) {
+            $reconcile['humidifier'] = 'off';
+        }
+
         return [
             'alerts' => $alerts,
             'commands' => [
                 'humidifier' => $desiredHumidifier,
             ],
+            'reconcile' => $reconcile,
         ];
     }
 
@@ -495,13 +509,17 @@ class ThresholdService
     /**
      * Log an actuator command to actuator_logs (system-triggered).
      */
-    public function logActuatorCommand(string $actuator, string $action, string $trigger): void
-    {
+    public function logActuatorCommand(
+        string $actuator,
+        string $action,
+        string $trigger,
+        string $triggeredBy = 'system',
+    ): void {
         ActuatorLog::create([
             'actuator' => $actuator,
             'action' => $action,
             'trigger' => $trigger,
-            'triggered_by' => 'system',
+            'triggered_by' => $triggeredBy,
             'triggered_at' => now(),
         ]);
     }
