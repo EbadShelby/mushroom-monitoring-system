@@ -425,77 +425,19 @@ function getSuggestedNextFlush(cycle: GrowingCycle): number {
     return latest.flush_number;
 }
 
-function getRemainingBagsForFlush(
-    cycle: GrowingCycle,
-    flushNumber: number,
-): number {
-    const totalBags = getTotalBags(cycle);
-
-    if (totalBags <= 0) {
-        return 0;
-    }
-
-    const existing =
-        getFlushProgress(cycle).find((f) => f.flush_number === flushNumber)
-            ?.bags_harvested ?? 0;
-
-    return Math.max(0, totalBags - existing);
-}
-
 const FLUSH_OPTIONS = [1, 2, 3, 4, 5, 6];
 
 const actioning = ref<number | null>(null);
+const pendingCompleteCycle = ref<GrowingCycle | null>(null);
 const pendingCancelCycle = ref<GrowingCycle | null>(null);
 const pendingReactivateCycle = ref<GrowingCycle | null>(null);
-const endingCycle = ref<GrowingCycle | null>(null);
-const endHarvestForm = ref({
-    observed_date: new Date().toISOString().split('T')[0],
-    flush_number: 1,
-    fruiting_body_count: '' as string | number,
-    bags_harvested: '' as string | number,
-    height_cm: '' as string | number,
-    width_cm: '' as string | number,
-    cap_diameter_cm: '' as string | number,
-    pin_measurements: [] as PinMeasurement[],
-    harvest_notes: '',
-});
-
-const hasEndHarvestInput = computed(
-    () =>
-        String(endHarvestForm.value.fruiting_body_count).trim() !== '' ||
-        String(endHarvestForm.value.bags_harvested).trim() !== '' ||
-        String(endHarvestForm.value.height_cm).trim() !== '' ||
-        String(endHarvestForm.value.width_cm).trim() !== '' ||
-        String(endHarvestForm.value.cap_diameter_cm).trim() !== '' ||
-        endHarvestForm.value.pin_measurements.length > 0 ||
-        endHarvestForm.value.harvest_notes.trim() !== '',
-);
 
 function endCycle(cycle: GrowingCycle) {
-    endingCycle.value = cycle;
-    endHarvestForm.value = {
-        observed_date: new Date().toISOString().split('T')[0],
-        flush_number: getSuggestedNextFlush(cycle),
-        fruiting_body_count: '',
-        bags_harvested: '',
-        height_cm: '',
-        width_cm: '',
-        cap_diameter_cm: '',
-        pin_measurements: [],
-        harvest_notes: '',
-    };
-}
-
-function closeEndModal() {
-    if (actioning.value !== null) {
-        return;
-    }
-
-    endingCycle.value = null;
+    pendingCompleteCycle.value = cycle;
 }
 
 async function confirmEndCycle() {
-    const cycle = endingCycle.value;
+    const cycle = pendingCompleteCycle.value;
 
     if (!cycle) {
         return;
@@ -504,46 +446,9 @@ async function confirmEndCycle() {
     actioning.value = cycle.id;
 
     try {
-        const payload = hasEndHarvestInput.value
-            ? {
-                  observed_date: endHarvestForm.value.observed_date,
-                  flush_number: Number(endHarvestForm.value.flush_number) || 1,
-                  fruiting_body_count:
-                      String(endHarvestForm.value.fruiting_body_count).trim() !==
-                      ''
-                          ? Number(endHarvestForm.value.fruiting_body_count)
-                          : null,
-                  bags_harvested:
-                      String(endHarvestForm.value.bags_harvested).trim() !== ''
-                          ? Number(endHarvestForm.value.bags_harvested)
-                          : null,
-                  height_cm:
-                      String(endHarvestForm.value.height_cm).trim() !== ''
-                          ? Number(endHarvestForm.value.height_cm)
-                          : null,
-                  width_cm:
-                      String(endHarvestForm.value.width_cm).trim() !== ''
-                          ? Number(endHarvestForm.value.width_cm)
-                          : null,
-                  cap_diameter_cm:
-                      String(endHarvestForm.value.cap_diameter_cm).trim() !== ''
-                          ? Number(endHarvestForm.value.cap_diameter_cm)
-                          : null,
-                  pin_measurements:
-                      endHarvestForm.value.pin_measurements.length > 0
-                          ? endHarvestForm.value.pin_measurements
-                          : null,
-                  harvest_notes: endHarvestForm.value.harvest_notes.trim() || null,
-              }
-            : {};
-
-        await axios.post(`/api/cycles/${cycle.id}/end`, payload);
-        toast.success(
-            hasEndHarvestInput.value
-                ? 'Harvest saved and cycle marked as completed'
-                : 'Cycle marked as completed',
-        );
-        endingCycle.value = null;
+        await axios.post(`/api/cycles/${cycle.id}/end`);
+        toast.success('Cycle marked as completed');
+        pendingCompleteCycle.value = null;
         router.reload({
             only: ['cycles', 'comparableCycles', 'hasActiveCycle'],
         });
@@ -2134,7 +2039,7 @@ function formatDate(d: string | null) {
                                 v-model="measurementForm.bags_harvested"
                                 type="number"
                                 min="1"
-                                placeholder="e.g., 1"
+                                placeholder="0"
                                 class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                             />
                         </div>
@@ -2148,7 +2053,7 @@ function formatDate(d: string | null) {
                                 v-model="measurementForm.fruiting_body_count"
                                 type="number"
                                 min="0"
-                                placeholder="e.g., 120"
+                                placeholder="0"
                                 class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                             />
                         </div>
@@ -2179,7 +2084,9 @@ function formatDate(d: string | null) {
                     />
 
                     <div>
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                        <div
+                            class="grid grid-cols-1 items-end gap-3 sm:grid-cols-3"
+                        >
                             <div>
                                 <label
                                     class="mb-1.5 block text-xs font-medium text-muted-foreground"
@@ -2191,7 +2098,7 @@ function formatDate(d: string | null) {
                                     type="number"
                                     step="0.1"
                                     min="0"
-                                    placeholder="e.g., 5.5"
+                                    placeholder="0.0"
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
@@ -2206,7 +2113,7 @@ function formatDate(d: string | null) {
                                     type="number"
                                     step="0.1"
                                     min="0"
-                                    placeholder="e.g., 1.2"
+                                    placeholder="0.0"
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
@@ -2221,7 +2128,7 @@ function formatDate(d: string | null) {
                                     type="number"
                                     step="0.1"
                                     min="0"
-                                    placeholder="e.g., 6.0"
+                                    placeholder="0.0"
                                     class="w-full rounded-lg border border-border/60 bg-background px-3 py-2 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
                                 />
                             </div>
@@ -2263,279 +2170,6 @@ function formatDate(d: string | null) {
                                 savingMeasurement
                                     ? 'Saving...'
                                     : 'Save Harvest'
-                            }}
-                        </button>
-                    </div>
-                </form>
-            </div>
-        </div>
-    </Teleport>
-
-    <!-- Complete Growing Cycle Modal (with optional harvest logging) -->
-    <Teleport to="body">
-        <div
-            v-if="endingCycle"
-            class="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
-            @click.self="closeEndModal"
-        >
-            <div
-                class="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-border/50 bg-card shadow-2xl"
-            >
-                <div
-                    class="flex items-center justify-between border-b border-border/50 px-6 py-4"
-                >
-                    <div class="flex items-center gap-2.5">
-                        <div
-                            class="rounded-lg bg-blue-500/10 p-2 text-blue-500"
-                        >
-                            <SquareCheck class="h-4 w-4" />
-                        </div>
-                        <div>
-                            <h3 class="text-base font-semibold text-foreground">
-                                Complete Growing Cycle
-                            </h3>
-                            <p class="text-xs text-muted-foreground">
-                                {{ endingCycle.name }}
-                            </p>
-                        </div>
-                    </div>
-                    <button
-                        type="button"
-                        class="rounded-lg p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                        @click="closeEndModal"
-                    >
-                        <X class="h-5 w-5" />
-                    </button>
-                </div>
-
-                <form class="space-y-4 p-6" @submit.prevent="confirmEndCycle">
-                    <p class="text-sm text-muted-foreground">
-                        Mark
-                        <span class="font-medium text-foreground">
-                            “{{ endingCycle.name }}”
-                        </span>
-                        as completed? Automated monitoring alerts will pause
-                        until a new cycle starts.
-                    </p>
-
-                    <div
-                        v-if="(endingCycle.measurements_count ?? 0) > 0"
-                        class="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs text-emerald-700 dark:text-emerald-300"
-                    >
-                        <CheckCircle2 class="h-4 w-4 shrink-0" />
-                        <span>
-                            Harvest measurements logged so far:
-                            {{ endingCycle.measurements_count }}
-                            {{
-                                endingCycle.measurements_count === 1
-                                    ? 'record'
-                                    : 'records'
-                            }}<template
-                                v-if="getFlushProgress(endingCycle).length > 0"
-                            >
-                                ({{
-                                    getFlushProgress(endingCycle)
-                                        .map(
-                                            (fp) =>
-                                                `Flush ${fp.flush_number}: ${fp.bags_harvested} ${fp.bags_harvested === 1 ? 'bag' : 'bags'} harvested`,
-                                        )
-                                        .join(' · ')
-                                }})</template
-                            >.
-                        </span>
-                    </div>
-
-                    <div
-                        class="space-y-3 rounded-xl border border-border/60 bg-muted/20 p-4"
-                    >
-                        <div>
-                            <p
-                                class="text-xs font-semibold tracking-wider text-foreground uppercase"
-                            >
-                                {{
-                                    (endingCycle.measurements_count ?? 0) > 0
-                                        ? 'Log Final Harvest (Optional)'
-                                        : 'Log Harvest Results (Optional)'
-                                }}
-                            </p>
-                            <p class="mt-0.5 text-xs text-muted-foreground">
-                                {{
-                                    (endingCycle.measurements_count ?? 0) > 0
-                                        ? 'Add any remaining bags harvested now or leave blank to finish.'
-                                        : 'Record your harvest now or leave blank to log it later.'
-                                }}
-                            </p>
-                        </div>
-
-                        <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                            <div>
-                                <label
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    Flush #
-                                </label>
-                                <select
-                                    v-model.number="endHarvestForm.flush_number"
-                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                >
-                                    <option
-                                        v-for="num in FLUSH_OPTIONS"
-                                        :key="num"
-                                        :value="num"
-                                    >
-                                        Flush {{ num }}
-                                    </option>
-                                </select>
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    Bags Harvested
-                                </label>
-                                <input
-                                    v-model="endHarvestForm.bags_harvested"
-                                    type="number"
-                                    min="1"
-                                    :placeholder="
-                                        getRemainingBagsForFlush(
-                                            endingCycle,
-                                            endHarvestForm.flush_number,
-                                        ) > 0
-                                            ? `e.g., ${getRemainingBagsForFlush(endingCycle, endHarvestForm.flush_number)}`
-                                            : 'e.g., 1'
-                                    "
-                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                />
-                            </div>
-                            <div>
-                                <label
-                                    class="mb-1 block text-xs font-medium text-muted-foreground"
-                                >
-                                    Fruiting Bodies
-                                </label>
-                                <input
-                                    v-model="endHarvestForm.fruiting_body_count"
-                                    type="number"
-                                    min="0"
-                                    placeholder="e.g., 120"
-                                    class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                />
-                            </div>
-                        </div>
-
-                        <HarvestPinCalculator
-                            :fruiting-body-count="
-                                endHarvestForm.fruiting_body_count
-                            "
-                            @update:averages="
-                                (avgs) => {
-                                    endHarvestForm.height_cm = avgs.height_cm;
-                                    endHarvestForm.width_cm = avgs.width_cm;
-                                    endHarvestForm.cap_diameter_cm =
-                                        avgs.cap_diameter_cm;
-                                }
-                            "
-                            @update:pins="
-                                (pins) => {
-                                    endHarvestForm.pin_measurements = pins;
-                                }
-                            "
-                            @apply-count="
-                                (count) => {
-                                    endHarvestForm.fruiting_body_count = count;
-                                }
-                            "
-                        />
-
-                        <div>
-                            <div class="grid grid-cols-1 gap-3 sm:grid-cols-3">
-                                <div>
-                                    <label
-                                        class="mb-1 block text-xs font-medium text-muted-foreground"
-                                    >
-                                        Avg Stem Length (cm)
-                                    </label>
-                                    <input
-                                        v-model="endHarvestForm.height_cm"
-                                        type="number"
-                                        step="0.1"
-                                        min="0"
-                                        placeholder="e.g., 5.5"
-                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label
-                                        class="mb-1 block text-xs font-medium text-muted-foreground"
-                                    >
-                                        Avg Stem Width (cm)
-                                    </label>
-                                    <input
-                                        v-model="endHarvestForm.width_cm"
-                                        type="number"
-                                        step="0.1"
-                                        min="0"
-                                        placeholder="e.g., 1.2"
-                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                    />
-                                </div>
-                                <div>
-                                    <label
-                                        class="mb-1 block text-xs font-medium text-muted-foreground"
-                                    >
-                                        Avg Cap Diameter (cm)
-                                    </label>
-                                    <input
-                                        v-model="endHarvestForm.cap_diameter_cm"
-                                        type="number"
-                                        step="0.1"
-                                        min="0"
-                                        placeholder="e.g., 6.0"
-                                        class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                                    />
-                                </div>
-                            </div>
-                            <p class="mt-1.5 text-[11px] text-muted-foreground">
-                                Stem: base to cap &amp; mid-stem thickness ·
-                                Cap: widest side-to-side span.
-                            </p>
-                        </div>
-
-                        <div>
-                            <label
-                                class="mb-1 block text-xs font-medium text-muted-foreground"
-                            >
-                                Notes
-                            </label>
-                            <input
-                                v-model="endHarvestForm.harvest_notes"
-                                type="text"
-                                placeholder="Optional harvest notes..."
-                                class="w-full rounded-lg border border-border/60 bg-background px-3 py-1.5 text-sm text-foreground focus:ring-2 focus:ring-emerald-500/50 focus:outline-none"
-                            />
-                        </div>
-                    </div>
-
-                    <div class="flex justify-end gap-2 pt-1">
-                        <button
-                            type="button"
-                            class="rounded-lg border border-border/60 px-4 py-2 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground"
-                            @click="closeEndModal"
-                        >
-                            Cancel
-                        </button>
-                        <button
-                            type="submit"
-                            :disabled="actioning !== null"
-                            class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white shadow-sm transition hover:bg-emerald-500 disabled:opacity-50"
-                        >
-                            {{
-                                actioning !== null
-                                    ? 'Completing...'
-                                    : hasEndHarvestInput
-                                      ? 'Save Harvest & Complete'
-                                      : 'Mark Completed'
                             }}
                         </button>
                     </div>
@@ -3194,6 +2828,21 @@ function formatDate(d: string | null) {
             </div>
         </div>
     </Teleport>
+
+    <ConfirmDialog
+        :open="pendingCompleteCycle !== null"
+        title="Complete Growing Cycle?"
+        :description="
+            pendingCompleteCycle
+                ? `Are you sure you want to complete “${pendingCompleteCycle.name}”? Automated monitoring alerts will pause until a new cycle starts.`
+                : ''
+        "
+        confirm-label="Complete Cycle"
+        variant="primary"
+        :loading="actioning !== null"
+        @confirm="confirmEndCycle"
+        @cancel="pendingCompleteCycle = null"
+    />
 
     <ConfirmDialog
         :open="pendingCancelCycle !== null"

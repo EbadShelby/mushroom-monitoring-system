@@ -1278,7 +1278,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                     v-model="measureForm.bags_harvested"
                                     type="number"
                                     min="1"
-                                    placeholder="e.g., 1"
+                                    placeholder="0"
                                     class="w-full rounded-xl border border-border bg-card px-3 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                 />
                             </div>
@@ -1322,7 +1322,9 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                             "
                         />
                         <div>
-                            <div class="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                            <div
+                                class="grid grid-cols-1 items-end gap-4 sm:grid-cols-3"
+                            >
                                 <div>
                                     <label
                                         class="mb-1.5 block text-sm font-medium text-foreground/80 dark:text-slate-300"
@@ -1333,7 +1335,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                         type="number"
                                         step="0.1"
                                         min="0"
-                                        placeholder="e.g., 5.5"
+                                        placeholder="0.0"
                                         class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                     />
                                 </div>
@@ -1347,7 +1349,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                         type="number"
                                         step="0.1"
                                         min="0"
-                                        placeholder="e.g., 1.2"
+                                        placeholder="0.0"
                                         class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                     />
                                 </div>
@@ -1361,7 +1363,7 @@ const reportUrl = computed(() => `/reports/${props.cycle.id}`);
                                         type="number"
                                         step="0.1"
                                         min="0"
-                                        placeholder="e.g., 6.0"
+                                        placeholder="0.0"
                                         class="w-full rounded-xl border border-border bg-card px-4 py-2.5 text-sm text-foreground focus:border-emerald-500 focus:outline-none dark:border-slate-700 dark:bg-slate-800 dark:text-white"
                                     />
                                 </div>
