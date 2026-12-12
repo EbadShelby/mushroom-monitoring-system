@@ -102,11 +102,11 @@ class SensorController extends Controller
             }
         }
 
-        // Low water tank warning (only while misting, long cooldown to avoid SMS flooding)
-        if ($this->mist->isRunning() && ($tankAlert = $this->mist->lowTankAlert()) !== null) {
+        // Low water tank warning (only while misting during an active cycle, long cooldown to avoid SMS flooding)
+        if ($activeCycle !== null && $this->mist->isRunning() && ($tankAlert = $this->mist->lowTankAlert()) !== null) {
             $this->sms->sendAlert([
                 ...$tankAlert,
-                'growing_cycle_id' => $activeCycle?->id,
+                'growing_cycle_id' => $activeCycle->id,
             ], (int) config('humidifier.low_tank_alert_cooldown_minutes'));
             $alertsTriggered++;
         }

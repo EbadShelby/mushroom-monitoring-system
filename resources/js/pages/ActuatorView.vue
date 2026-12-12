@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router, usePage } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     Droplets,
     Sun,
@@ -12,6 +12,7 @@ import {
     Lock,
     LockOpen,
     ShieldAlert,
+    Info,
     Droplet,
     RefreshCw,
 } from '@lucide/vue';
@@ -19,6 +20,7 @@ import axios from 'axios';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import PaginationBar from '@/components/PaginationBar.vue';
+import * as cycles from '@/routes/cycles';
 import { useSensorStore } from '@/stores/useSensorStore';
 import type {
     ActuatorLog,
@@ -41,6 +43,7 @@ const props = defineProps<{
     thresholds: Thresholds;
     overrides: ActuatorOverrides;
     mist: HumidifierMist;
+    hasActiveCycle: boolean;
 }>();
 
 const page = usePage();
@@ -375,9 +378,7 @@ function formatTriggeredBy(value: string | null | undefined): string {
 
     return (
         triggeredByLabels[value] ??
-        value
-            .replace(/_/g, ' ')
-            .replace(/\b\w/g, (c) => c.toUpperCase())
+        value.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
     );
 }
 </script>
@@ -408,6 +409,35 @@ function formatTriggeredBy(value: string | null | undefined): string {
                     <Zap class="h-4 w-4" />
                     View-only mode — Admin or Faculty role required to control
                     actuators.
+                </div>
+            </div>
+
+            <!-- No Active Cycle Banner -->
+            <div
+                v-if="!hasActiveCycle"
+                class="flex items-start gap-3 rounded-xl border border-sky-500/35 bg-sky-500/10 px-5 py-4"
+            >
+                <Info class="mt-0.5 h-5 w-5 shrink-0 text-sky-500" />
+                <div class="space-y-1">
+                    <p
+                        class="text-sm font-semibold text-sky-700 dark:text-sky-400"
+                    >
+                        No Active Growing Cycle — Automation Standby
+                    </p>
+                    <p class="text-xs text-sky-700/80 dark:text-sky-300/80">
+                        Automatic humidifier control, scheduled misting, LED
+                        lighting, and camera auto-capture stay off until a cycle
+                        is active. To test or run a device manually between
+                        cycles, enable
+                        <strong>Pause Auto (Manual Mode)</strong> first, or
+                        <Link
+                            :href="cycles.index()"
+                            class="font-semibold underline underline-offset-2 hover:text-sky-900 dark:hover:text-sky-200"
+                        >
+                            start a growing cycle
+                        </Link>
+                        .
+                    </p>
                 </div>
             </div>
 
@@ -735,7 +765,9 @@ function formatTriggeredBy(value: string | null | undefined): string {
                         </div>
                     </div>
                     <p class="mt-3 text-[11px] text-muted-foreground">
-                        Estimated from humidifier run time ({{ mist.unit_count }}
+                        Estimated from humidifier run time ({{
+                            mist.unit_count
+                        }}
                         units, not physically measured).
                     </p>
                 </div>

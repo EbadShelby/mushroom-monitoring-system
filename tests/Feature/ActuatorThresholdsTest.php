@@ -30,7 +30,15 @@ test('actuator page shows configured environmental thresholds', function () {
             ->where('thresholds.boost_max_start_humidity', 85)
             ->where('thresholds.boost_duration_minutes', 3)
             ->where('thresholds.boost_min_idle_hours', 4)
+            ->where('hasActiveCycle', true)
             ->missing('overrides.fan'));
+});
+
+test('actuator page reports no active cycle when chamber is idle', function () {
+    $this->actingAs(User::factory()->create(['role' => 'admin']))
+        ->get('/actuators')
+        ->assertInertia(fn ($page) => $page
+            ->where('hasActiveCycle', false));
 });
 
 test('admin settings page is not shadowed by the profile redirect', function () {

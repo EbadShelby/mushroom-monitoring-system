@@ -3,6 +3,7 @@
 use App\Console\Commands\EnforceLedSchedule;
 use App\Console\Commands\RunHumidifierBoost;
 use App\Http\Controllers\Api\CameraSnapshotController;
+use App\Models\GrowingCycle;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Schedule;
 
@@ -16,6 +17,10 @@ Schedule::command(RunHumidifierBoost::class)->cron('0 7,19 * * *')->timezone('As
 Schedule::command(RunHumidifierBoost::class, ['--require-idle'])->cron('0 13 * * *')->timezone('Asia/Manila')->withoutOverlapping(2);
 
 $scheduleCapture = static function (): void {
+    if (! GrowingCycle::query()->where('status', 'active')->exists()) {
+        return;
+    }
+
     Cache::add(
         CameraSnapshotController::CAPTURE_REQUEST_KEY,
         ['scheduled' => true],

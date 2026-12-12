@@ -8,6 +8,7 @@ use App\Services\FirebaseService;
 use App\Services\HumidifierMistService;
 use App\Services\SmsService;
 use App\Services\ThresholdService;
+use Illuminate\Support\Facades\Cache;
 
 /**
  * @param  array<string, string>  $actuators
@@ -691,11 +692,18 @@ test('stale out-of-range temperature readings older than five minutes do not tri
 
 test('transient humidity drop suppresses humidifier activation, low alert, and stall alert', function () {
     $now = now();
+    $cycle = GrowingCycle::create([
+        'name' => 'Transient Humidity Cycle',
+        'mushroom_variety' => 'Gray Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => $now->toDateString(),
+        'status' => 'active',
+    ]);
 
     SensorReading::create(['humidity' => 84.0, 'recorded_at' => $now->copy()->subSeconds(20)]);
     SensorReading::create(['humidity' => 83.5, 'recorded_at' => $now->copy()->subSeconds(10)]);
 
-    $offResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['humidity' => 36.7]);
+    $offResult = thresholdServiceWithActuators(['humidifier' => 'off'])->evaluate(['humidity' => 36.7], $cycle);
 
     expect($offResult['commands']['humidifier'])->toBeNull()
         ->and(collect($offResult['alerts'])->pluck('sensor'))->not->toContain('humidity');
@@ -708,7 +716,7 @@ test('transient humidity drop suppresses humidifier activation, low alert, and s
         'triggered_at' => $now->copy()->subMinutes(6),
     ]);
 
-    $stallResult = thresholdServiceWithActuators(['humidifier' => 'on'])->evaluate(['humidity' => 36.7]);
+    $stallResult = thresholdServiceWithActuators(['humidifier' => 'on'])->evaluate(['humidity' => 36.7], $cycle);
 
     expect(collect($stallResult['alerts'])->pluck('sensor'))->not->toContain('humidity');
 });
@@ -784,4 +792,116 @@ test('sensor-data endpoint debounces transient DHT22 half-value drops and alerts
         ->assertCreated()
         ->assertJsonPath('alerts_triggered', 2)
         ->assertJsonPath('commands_applied', 1);
+});
+
+test('humidifier does not turn on based on low humidity when there is no active growing cycle', function () {
+    config(['services.device.token' => 'secret-device-token']);
+
+    SensorReading::create(['humidity' => 68.0, 'recorded_at' => now()->subSeconds(20)]);
+    SensorReading::create(['humidity' => 67.0, 'recorded_at' => now()->subSeconds(10)]);
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->once();
+    $firebase->shouldReceive('getActuators')->once()->andReturn(['humidifier' => 'off']);
+    $firebase->shouldNotReceive('setActuator');
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldNotReceive('sendAlert');
+    $this->app->instance(SmsService::class, $sms);
+
+    $this->postJson('/api/sensor-data', [
+        'temperature' => 27.0,
+        'humidity' => 66.0,
+        'co2_raw' => 600,
+        'light_level' => 300.0,
+        'soil_moisture' => 70,
+        'soil_status' => 'moist',
+    ], ['X-Device-Token' => 'secret-device-token'])
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0)
+        ->assertJsonPath('commands_applied', 0);
+
+    expect(ActuatorLog::count())->toBe(0);
+});
+
+test('humidifier turns off automatically when no active growing cycle exists unless manual override is active', function () {
+    config(['services.device.token' => 'secret-device-token']);
+
+    Cache::put(ThresholdService::BOOST_UNTIL_KEY, now()->addMinutes(2)->getTimestamp(), now()->addMinutes(5));
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->twice();
+    $firebase->shouldReceive('getActuators')->twice()->andReturn(['humidifier' => 'on']);
+    $firebase->shouldReceive('setActuator')->once()->with('humidifier', 'off');
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldNotReceive('sendAlert');
+    $this->app->instance(SmsService::class, $sms);
+
+    $payload = [
+        'temperature' => 27.0,
+        'humidity' => 70.0,
+        'co2_raw' => 600,
+        'light_level' => 300.0,
+        'soil_moisture' => 70,
+        'soil_status' => 'moist',
+    ];
+    $headers = ['X-Device-Token' => 'secret-device-token'];
+
+    // Auto mode -> turns humidifier off and clears any active boost timer
+    $this->postJson('/api/sensor-data', $payload, $headers)
+        ->assertCreated()
+        ->assertJsonPath('commands_applied', 1);
+
+    expect(Cache::get(ThresholdService::BOOST_UNTIL_KEY))->toBeNull();
+    $this->assertDatabaseHas('actuator_logs', [
+        'actuator' => 'humidifier',
+        'action' => 'off',
+        'trigger' => 'automatic',
+    ]);
+
+    // Manual override enabled -> automation leaves humidifier alone
+    Setting::set('override_humidifier', '1');
+
+    $this->postJson('/api/sensor-data', $payload, $headers)
+        ->assertCreated()
+        ->assertJsonPath('commands_applied', 0);
+});
+
+test('low water tank sms alert is suppressed when no active growing cycle exists', function () {
+    config(['services.device.token' => 'secret-device-token']);
+
+    Setting::set('override_humidifier', '1');
+    Setting::set(HumidifierMistService::REFILLED_AT_KEY, now()->subHours(8)->toIso8601String());
+    ActuatorLog::create([
+        'actuator' => 'humidifier',
+        'action' => 'on',
+        'trigger' => 'manual',
+        'triggered_by' => 'Admin',
+        'triggered_at' => now()->subHours(8),
+    ]);
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('updateSensors')->once();
+    $firebase->shouldReceive('getActuators')->once()->andReturn(['humidifier' => 'on']);
+    $firebase->shouldNotReceive('setActuator');
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $sms = Mockery::mock(SmsService::class);
+    $sms->shouldNotReceive('sendAlert');
+    $this->app->instance(SmsService::class, $sms);
+
+    $this->postJson('/api/sensor-data', [
+        'temperature' => 27.0,
+        'humidity' => 84.0,
+        'co2_raw' => 600,
+        'light_level' => 300.0,
+        'soil_moisture' => 70,
+        'soil_status' => 'moist',
+    ], ['X-Device-Token' => 'secret-device-token'])
+        ->assertCreated()
+        ->assertJsonPath('alerts_triggered', 0)
+        ->assertJsonPath('commands_applied', 0);
 });

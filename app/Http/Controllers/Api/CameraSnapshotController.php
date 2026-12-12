@@ -36,13 +36,24 @@ class CameraSnapshotController extends Controller
         $flash = false;
 
         if ($pending !== null) {
+            $hasActiveCycle = GrowingCycle::query()->where('status', 'active')->exists();
+
+            if (($pending['scheduled'] ?? false) && ! $hasActiveCycle) {
+                Cache::forget(self::CAPTURE_REQUEST_KEY);
+
+                return response()->json([
+                    'capture' => false,
+                    'flash' => false,
+                ]);
+            }
+
             // Keep the Firebase check well under the ESP32-CAM's HTTP timeout so a
             // slow/offline Firebase connection never causes the device to time out
             // and miss the capture command. Fall back to the LED schedule if unreachable.
             $actuators = $firebase->getActuators(2);
             $flash = isset($actuators['led'])
                 ? $actuators['led'] !== 'on'
-                : ! LedSchedule::isWithinOnWindow();
+                : ! ($hasActiveCycle && LedSchedule::isWithinOnWindow());
 
             // Consume only after the flash check finishes so a failed lookup never drops the request.
             $pending = Cache::pull(self::CAPTURE_REQUEST_KEY);

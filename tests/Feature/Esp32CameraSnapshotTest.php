@@ -5,6 +5,7 @@ use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Models\User;
 use App\Services\FirebaseService;
+use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Storage;
 
@@ -169,6 +170,8 @@ test('scheduled capture saves as auto-captured without user attribution', functi
 });
 
 test('camera command enables flash when grow led is off and disables it when led is on', function (string $ledState, bool $expectedFlash) {
+    createActiveCycle();
+
     $firebase = Mockery::mock(FirebaseService::class);
     $firebase->shouldReceive('getActuators')->once()->andReturn(['led' => $ledState]);
     $this->app->instance(FirebaseService::class, $firebase);
@@ -191,6 +194,7 @@ test('camera command enables flash when grow led is off and disables it when led
 ]);
 
 test('camera command falls back to LED schedule when firebase returns empty actuator state', function (int $hour, bool $expectedFlash) {
+    createActiveCycle();
     $this->travelTo(now()->setTime($hour, 0));
 
     $firebase = Mockery::mock(FirebaseService::class);
@@ -213,3 +217,87 @@ test('camera command falls back to LED schedule when firebase returns empty actu
     'daytime LED window' => [12, false],
     'nighttime LED window' => [22, true],
 ]);
+
+test('scheduled auto-capture skips queueing when there is no active growing cycle', function () {
+    GrowingCycle::create([
+        'name' => 'Completed Cycle',
+        'mushroom_variety' => 'Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => now()->subWeek()->toDateString(),
+        'end_date' => now()->subDay()->toDateString(),
+        'status' => 'completed',
+    ]);
+
+    $cameraEvents = collect(app(Schedule::class)->events())
+        ->filter(fn ($event): bool => str_starts_with((string) $event->description, 'camera-capture-'));
+
+    expect($cameraEvents)->toHaveCount(4);
+
+    foreach ($cameraEvents as $event) {
+        $event->run($this->app);
+        expect(Cache::get(CameraSnapshotController::CAPTURE_REQUEST_KEY))->toBeNull();
+    }
+});
+
+test('scheduled auto-capture queues a capture when an active growing cycle exists', function () {
+    createActiveCycle();
+
+    $event = collect(app(Schedule::class)->events())
+        ->first(fn ($event): bool => $event->description === 'camera-capture-day');
+
+    expect($event)->not->toBeNull();
+
+    $event->run($this->app);
+
+    expect(Cache::get(CameraSnapshotController::CAPTURE_REQUEST_KEY))
+        ->toBe(['scheduled' => true]);
+});
+
+test('camera command discards a stale scheduled capture when no active growing cycle exists', function () {
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldNotReceive('getActuators');
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    Cache::put(
+        CameraSnapshotController::CAPTURE_REQUEST_KEY,
+        ['scheduled' => true],
+        now()->addMinutes(5),
+    );
+
+    $this->getJson('/api/camera-command', ['X-Camera-Token' => 'secret-token'])
+        ->assertOk()
+        ->assertJson([
+            'capture' => false,
+            'flash' => false,
+        ]);
+
+    expect(Cache::get(CameraSnapshotController::CAPTURE_REQUEST_KEY))->toBeNull();
+});
+
+test('camera command still delivers manual captures when no active growing cycle exists', function () {
+    $faculty = User::factory()->create(['role' => 'faculty']);
+
+    $this->actingAs($faculty)->postJson('/api/camera/capture')->assertStatus(202);
+
+    $this->getJson('/api/camera-command', ['X-Camera-Token' => 'secret-token'])
+        ->assertOk()
+        ->assertJsonPath('capture', true);
+});
+
+test('manual daytime capture enables flash on firebase fallback when no active cycle exists', function () {
+    $this->travelTo(now()->setTime(12, 0));
+
+    $firebase = Mockery::mock(FirebaseService::class);
+    $firebase->shouldReceive('getActuators')->once()->with(2)->andReturn([]);
+    $this->app->instance(FirebaseService::class, $firebase);
+
+    $faculty = User::factory()->create(['role' => 'faculty']);
+    $this->actingAs($faculty)->postJson('/api/camera/capture')->assertStatus(202);
+
+    $this->getJson('/api/camera-command', ['X-Camera-Token' => 'secret-token'])
+        ->assertOk()
+        ->assertJson([
+            'capture' => true,
+            'flash' => true,
+        ]);
+});

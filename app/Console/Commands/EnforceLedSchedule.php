@@ -3,6 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Models\ActuatorLog;
+use App\Models\GrowingCycle;
 use App\Models\Setting;
 use App\Services\FirebaseService;
 use App\Support\LedSchedule;
@@ -25,7 +26,8 @@ class EnforceLedSchedule extends Command
         }
 
         ['on_hour' => $onHour, 'off_hour' => $offHour] = LedSchedule::window();
-        $desiredAction = LedSchedule::isWithinOnWindow() ? 'on' : 'off';
+        $hasActiveCycle = GrowingCycle::query()->where('status', 'active')->exists();
+        $desiredAction = $hasActiveCycle && LedSchedule::isWithinOnWindow() ? 'on' : 'off';
 
         // Fetch the current LED state from Firebase to avoid redundant writes/logs
         $currentActuators = $firebase->getActuators();
@@ -50,7 +52,11 @@ class EnforceLedSchedule extends Command
             'triggered_at' => now(),
         ]);
 
-        $this->info("LED turned {$desiredAction} by schedule (on:{$onHour}:00 / off:{$offHour}:00).");
+        if (! $hasActiveCycle) {
+            $this->info('No active growing cycle — LED turned off.');
+        } else {
+            $this->info("LED turned {$desiredAction} by schedule (on:{$onHour}:00 / off:{$offHour}:00).");
+        }
 
         return self::SUCCESS;
     }

@@ -217,115 +217,123 @@ class ThresholdService
             ->orderByDesc('id')
             ->first();
 
-        // 1. Check max runtime limit (if currently ON)
-        $humidifierRuntimeExceeded = false;
-        if ($humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'on') {
-            if ($lastHumidifierLog->triggered_at->lte(now()->subMinutes(self::HUMIDIFIER_MAX_RUN_MINUTES))) {
-                $humidifierRuntimeExceeded = true;
+        if ($cycle === null) {
+            if ($humidifierCurrentlyOn) {
+                $desiredHumidifier = 'off';
+            }
+
+            Cache::forget(self::BOOST_UNTIL_KEY);
+        } else {
+            // 1. Check max runtime limit (if currently ON)
+            $humidifierRuntimeExceeded = false;
+            if ($humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'on') {
+                if ($lastHumidifierLog->triggered_at->lte(now()->subMinutes(self::HUMIDIFIER_MAX_RUN_MINUTES))) {
+                    $humidifierRuntimeExceeded = true;
+                    $desiredHumidifier = 'off';
+
+                    $alerts[] = $this->alert(
+                        sensor: 'humidity',
+                        value: (float) ($reading['humidity'] ?? 0),
+                        threshold: '15m continuous run limit',
+                        message: '[MushroomIoT] Humidifier ran for '.self::HUMIDIFIER_MAX_RUN_MINUTES.' mins and paused '.self::HUMIDIFIER_REST_MINUTES.' mins for safety. Please check the water tanks.',
+                    );
+                }
+            }
+
+            // 1b. Stall detection: running for a while yet humidity is still low
+            if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'on'
+                && isset($reading['humidity']) && (float) $reading['humidity'] < $t['humidity_low']
+                && $lastHumidifierLog->triggered_at->lte(now()->subMinutes(self::HUMIDIFIER_STALL_MINUTES))) {
+                $humidity = (float) $reading['humidity'];
+                $recentHumidityReadings = $this->recentSensorReadings(
+                    'humidity',
+                    $humidity,
+                    $currentReadingId,
+                    self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
+                    self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
+                );
+
+                if ($this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                    $alerts[] = $this->alert(
+                        sensor: 'humidity',
+                        value: $humidity,
+                        threshold: self::HUMIDIFIER_STALL_MINUTES.'m on, humidity not rising',
+                        message: "[MushroomIoT] Humidity still LOW ({$reading['humidity']}%) after ".self::HUMIDIFIER_STALL_MINUTES.' mins of misting. Check water tanks, mist makers, and sensor.',
+                    );
+                }
+            }
+
+            // 2. Check resting cooldown (if currently OFF)
+            $humidifierRested = true;
+            if (! $humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'off') {
+                if ($lastHumidifierLog->triggered_at->gt(now()->subMinutes(self::HUMIDIFIER_REST_MINUTES))) {
+                    $humidifierRested = false;
+                }
+            }
+
+            // 3. Sensor fail-safe: never keep misting blindly if the DHT22 reports null humidity
+            if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn
+                && array_key_exists('humidity', $reading) && $reading['humidity'] === null) {
                 $desiredHumidifier = 'off';
 
                 $alerts[] = $this->alert(
                     sensor: 'humidity',
-                    value: (float) ($reading['humidity'] ?? 0),
-                    threshold: '15m continuous run limit',
-                    message: '[MushroomIoT] Humidifier ran for '.self::HUMIDIFIER_MAX_RUN_MINUTES.' mins and paused '.self::HUMIDIFIER_REST_MINUTES.' mins for safety. Please check the water tanks.',
+                    value: 0,
+                    threshold: 'DHT22 sensor unavailable',
+                    message: '[MushroomIoT] DHT22 sensor unresponsive (no humidity reading). Humidifier turned OFF for safety. Please check sensor wiring or power-cycle the ESP32.',
                 );
             }
-        }
 
-        // 1b. Stall detection: running for a while yet humidity is still low
-        if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'on'
-            && isset($reading['humidity']) && (float) $reading['humidity'] < $t['humidity_low']
-            && $lastHumidifierLog->triggered_at->lte(now()->subMinutes(self::HUMIDIFIER_STALL_MINUTES))) {
-            $humidity = (float) $reading['humidity'];
-            $recentHumidityReadings = $this->recentSensorReadings(
-                'humidity',
-                $humidity,
-                $currentReadingId,
-                self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
-                self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
-            );
+            // 4. Normal humidity evaluation (only if runtime limit not exceeded)
+            if (! $humidifierRuntimeExceeded && isset($reading['humidity'])) {
+                $humidity = (float) $reading['humidity'];
 
-            if ($this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
-                $alerts[] = $this->alert(
-                    sensor: 'humidity',
-                    value: $humidity,
-                    threshold: self::HUMIDIFIER_STALL_MINUTES.'m on, humidity not rising',
-                    message: "[MushroomIoT] Humidity still LOW ({$reading['humidity']}%) after ".self::HUMIDIFIER_STALL_MINUTES.' mins of misting. Check water tanks, mist makers, and sensor.',
-                );
-            }
-        }
+                // Control band sits inside the alert band so humidity is corrected
+                // before it leaves the target range.
+                ['on_at' => $turnOnAt, 'off_at' => $turnOffAt] = $this->humidityControlBand($t);
 
-        // 2. Check resting cooldown (if currently OFF)
-        $humidifierRested = true;
-        if (! $humidifierCurrentlyOn && $lastHumidifierLog && $lastHumidifierLog->action === 'off') {
-            if ($lastHumidifierLog->triggered_at->gt(now()->subMinutes(self::HUMIDIFIER_REST_MINUTES))) {
-                $humidifierRested = false;
-            }
-        }
+                if ($humidity <= $turnOnAt) {
+                    if (! $humidifierCurrentlyOn && $humidifierRested) {
+                        $recentHumidityReadings = $this->recentSensorReadings(
+                            'humidity',
+                            $humidity,
+                            $currentReadingId,
+                            self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
+                            self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
+                        );
 
-        // 3. Sensor fail-safe: never keep misting blindly if the DHT22 reports null humidity
-        if (! $humidifierRuntimeExceeded && $humidifierCurrentlyOn
-            && array_key_exists('humidity', $reading) && $reading['humidity'] === null) {
-            $desiredHumidifier = 'off';
+                        if ($this->isSustainedAtOrBelow($recentHumidityReadings, $turnOnAt, self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                            $desiredHumidifier = 'on';
 
-            $alerts[] = $this->alert(
-                sensor: 'humidity',
-                value: 0,
-                threshold: 'DHT22 sensor unavailable',
-                message: '[MushroomIoT] DHT22 sensor unresponsive (no humidity reading). Humidifier turned OFF for safety. Please check sensor wiring or power-cycle the ESP32.',
-            );
-        }
-
-        // 4. Normal humidity evaluation (only if runtime limit not exceeded)
-        if (! $humidifierRuntimeExceeded && isset($reading['humidity'])) {
-            $humidity = (float) $reading['humidity'];
-
-            // Control band sits inside the alert band so humidity is corrected
-            // before it leaves the target range.
-            ['on_at' => $turnOnAt, 'off_at' => $turnOffAt] = $this->humidityControlBand($t);
-
-            if ($humidity <= $turnOnAt) {
-                if (! $humidifierCurrentlyOn && $humidifierRested) {
-                    $recentHumidityReadings = $this->recentSensorReadings(
-                        'humidity',
-                        $humidity,
-                        $currentReadingId,
-                        self::HUMIDITY_ALERT_CONSECUTIVE_READINGS,
-                        self::HUMIDITY_DEBOUNCE_WINDOW_MINUTES,
-                    );
-
-                    if ($this->isSustainedAtOrBelow($recentHumidityReadings, $turnOnAt, self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
-                        $desiredHumidifier = 'on';
-
-                        // SMS only when humidity actually left the target range (sustained).
-                        if ($humidity < $t['humidity_low']
-                            && $this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
-                            $alerts[] = $this->alert(
-                                sensor: 'humidity',
-                                value: $humidity,
-                                threshold: "below {$t['humidity_low']}%",
-                                message: "[MushroomIoT] Humidity LOW: {$humidity}% (min: {$t['humidity_low']}%). Humidifier activated.",
-                            );
+                            // SMS only when humidity actually left the target range (sustained).
+                            if ($humidity < $t['humidity_low']
+                                && $this->isSustainedBelow($recentHumidityReadings, (float) $t['humidity_low'], self::HUMIDITY_ALERT_CONSECUTIVE_READINGS)) {
+                                $alerts[] = $this->alert(
+                                    sensor: 'humidity',
+                                    value: $humidity,
+                                    threshold: "below {$t['humidity_low']}%",
+                                    message: "[MushroomIoT] Humidity LOW: {$humidity}% (min: {$t['humidity_low']}%). Humidifier activated.",
+                                );
+                            }
                         }
                     }
-                }
-            } elseif ($humidity >= $turnOffAt && $humidifierCurrentlyOn) {
-                $desiredHumidifier = 'off';
-                Cache::forget(self::BOOST_UNTIL_KEY);
-            } elseif ($humidifierCurrentlyOn) {
-                /** @var int|null $boostUntil */
-                $boostUntil = Cache::get(self::BOOST_UNTIL_KEY);
-
-                if ($boostUntil !== null && now()->getTimestamp() >= $boostUntil) {
+                } elseif ($humidity >= $turnOffAt && $humidifierCurrentlyOn) {
                     $desiredHumidifier = 'off';
                     Cache::forget(self::BOOST_UNTIL_KEY);
+                } elseif ($humidifierCurrentlyOn) {
+                    /** @var int|null $boostUntil */
+                    $boostUntil = Cache::get(self::BOOST_UNTIL_KEY);
+
+                    if ($boostUntil !== null && now()->getTimestamp() >= $boostUntil) {
+                        $desiredHumidifier = 'off';
+                        Cache::forget(self::BOOST_UNTIL_KEY);
+                    }
                 }
             }
-        }
 
-        if ($desiredHumidifier === 'off' || ! $humidifierCurrentlyOn) {
-            Cache::forget(self::BOOST_UNTIL_KEY);
+            if ($desiredHumidifier === 'off' || ! $humidifierCurrentlyOn) {
+                Cache::forget(self::BOOST_UNTIL_KEY);
+            }
         }
 
         // ─── Temperature ──────────────────────────────────────────────────────

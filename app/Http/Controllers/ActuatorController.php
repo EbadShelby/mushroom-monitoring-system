@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\ActuatorLog;
+use App\Models\GrowingCycle;
 use App\Models\Setting;
 use App\Models\UserLog;
 use App\Services\FirebaseService;
@@ -57,6 +58,7 @@ class ActuatorController extends Controller
                 'humidifier' => Setting::get('override_humidifier') === '1',
                 'led' => Setting::get('override_led') === '1',
             ],
+            'hasActiveCycle' => GrowingCycle::query()->where('status', 'active')->exists(),
         ]);
     }
 
