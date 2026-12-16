@@ -1,5 +1,6 @@
 <?php
 
+use App\Console\Commands\AnalyzePendingSnapshots;
 use App\Console\Commands\EnforceLedSchedule;
 use App\Console\Commands\RunHumidifierBoost;
 use App\Http\Controllers\Api\CameraSnapshotController;
@@ -9,6 +10,9 @@ use Illuminate\Support\Facades\Schedule;
 
 // Run every minute to enforce the LED on/off schedule
 Schedule::command(EnforceLedSchedule::class)->everyMinute()->withoutOverlapping(2);
+
+// Run every minute to analyze pending ESP32-CAM snapshots (and auto-retry transient 503/429 failures)
+Schedule::command(AnalyzePendingSnapshots::class, ['--retry-transient'])->everyMinute()->withoutOverlapping(5);
 
 // Morning & evening sensor-capped misting boost (7:00 AM & 7:00 PM; skips if RH >= 85%)
 Schedule::command(RunHumidifierBoost::class)->cron('0 7,19 * * *')->timezone('Asia/Manila')->withoutOverlapping(2);

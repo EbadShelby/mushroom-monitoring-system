@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Services\FirebaseService;
+use App\Services\GrowthVisionService;
 use App\Support\LedSchedule;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -75,7 +76,7 @@ class CameraSnapshotController extends Controller
      * or when a manual capture was requested. The snapshot is attached to the
      * currently active growing cycle.
      */
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, GrowthVisionService $vision): JsonResponse
     {
         if (! $this->hasValidToken($request)) {
             return response()->json(['error' => 'Unauthorized.'], 401);
@@ -107,6 +108,7 @@ class CameraSnapshotController extends Controller
             'captured_date' => now()->toDateString(),
             'notes' => $manual !== null ? "Manual capture by {$manual['name']}" : 'Auto-captured by ESP32-CAM',
             'uploaded_by' => $manual['id'] ?? null,
+            'ai_status' => $vision->shouldAutoAnalyze() ? 'pending' : null,
         ]);
 
         return response()->json(['success' => true, 'snapshot_id' => $snapshot->id], 201);

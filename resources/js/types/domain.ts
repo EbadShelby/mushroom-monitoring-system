@@ -26,6 +26,27 @@ export interface GrowingCycle {
     updated_at?: string;
 }
 
+export interface GrowthDetection {
+    label: string;
+    height_cm: number;
+    cap_diameter_cm: number;
+    body_box: number[];
+    cap_box: number[];
+}
+
+export type GrowthStage = 'none' | 'pinning' | 'developing' | 'harvest_ready';
+
+export interface GrowthDelta {
+    is_baseline: boolean;
+    previous_snapshot_id: number | null;
+    previous_captured_at: string | null;
+    hours_since_previous: number | null;
+    max_height_cm: number | null;
+    max_cap_diameter_cm: number | null;
+    avg_height_cm: number | null;
+    avg_cap_diameter_cm: number | null;
+}
+
 export interface CameraSnapshot {
     id: number;
     growing_cycle_id: number | null;
@@ -38,6 +59,20 @@ export interface CameraSnapshot {
     notes?: string | null;
     uploaded_by?: number | null;
     growing_cycle?: { id: number; name: string };
+    ai_status?: 'pending' | 'completed' | 'failed' | null;
+    ai_model?: string | null;
+    ai_growth_stage?: GrowthStage | null;
+    ai_summary?: string | null;
+    ai_pin_count?: number | null;
+    ai_avg_height_cm?: number | null;
+    ai_max_height_cm?: number | null;
+    ai_avg_cap_diameter_cm?: number | null;
+    ai_max_cap_diameter_cm?: number | null;
+    ai_detections?: GrowthDetection[] | null;
+    ai_annotated_path?: string | null;
+    ai_error?: string | null;
+    ai_analyzed_at?: string | null;
+    ai_delta?: GrowthDelta | null;
 }
 
 export interface AlertLog {

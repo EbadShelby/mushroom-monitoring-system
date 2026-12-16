@@ -1,0 +1,199 @@
+<?xml version="1.0" encoding="utf-8"?>
+<mxfile host="app.diagrams.net" version="24.7.17" type="device">
+  <diagram name="System Architecture Diagram" id="System-Architecture-Diagram">
+    <mxGraphModel grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1770" pageHeight="1420" background="#ffffff">
+      <root>
+        <mxCell id="0"/>
+        <mxCell id="1" parent="0"/>
+        <mxCell id="SENSORS" value="&lt;b&gt;Environmental Sensors&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;DHT22 · Temperature / RH&lt;br&gt;MQ-135 · Estimated CO₂&lt;br&gt;BH1750 · Light intensity&lt;br&gt;Capacitive sensor · Substrate moisture&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="90" y="70" width="320" height="195" as="geometry"/>
+        </mxCell>
+        <mxCell id="ESP32" value="&lt;b&gt;ESP32&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Sensor acquisition&lt;br&gt;Actuator command polling&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="540" y="95" width="270" height="145" as="geometry"/>
+        </mxCell>
+        <mxCell id="RELAY" value="&lt;b&gt;Relay Module&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Two control channels&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="920" y="115" width="210" height="105" as="geometry"/>
+        </mxCell>
+        <mxCell id="HUMIDIFIER" value="&lt;b&gt;Humidifier&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;4 ultrasonic mist makers&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="60" width="310" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="LED" value="&lt;b&gt;LED Grow Light&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Scheduled lighting&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1240" y="182" width="310" height="92" as="geometry"/>
+        </mxCell>
+        <mxCell id="CAM" value="&lt;b&gt;ESP32-CAM (OV2640)&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Scheduled / on-demand photos&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="880" y="300" width="290" height="98" as="geometry"/>
+        </mxCell>
+        <mxCell id="FIREBASE" value="&lt;b&gt;Firebase&lt;br&gt;Realtime Database&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Latest readings&lt;br&gt;Desired actuator states&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=16;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="90" y="620" width="275" height="175" as="geometry"/>
+        </mxCell>
+        <mxCell id="LARAVEL" value="&lt;b&gt;Laravel Web Application&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Device API and role-based access&lt;br&gt;Thresholds, schedules and manual control&lt;br&gt;Water level estimation and SMS alerts&lt;br&gt;Cultivation records, CSV and PDF reports&lt;br&gt;Camera scheduling and AI growth analysis&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="540" y="530" width="630" height="395" as="geometry"/>
+        </mxCell>
+        <mxCell id="MYSQL" value="&lt;b&gt;MySQL Database&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Permanent system records&lt;/font&gt;" style="shape=cylinder3;whiteSpace=wrap;html=1;boundedLbl=1;backgroundOutline=1;size=16;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=6;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="510" width="290" height="128" as="geometry"/>
+        </mxCell>
+        <mxCell id="STORAGE" value="&lt;b&gt;Server File Storage&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;JPEG growth &amp; annotated photos&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="670" width="290" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="GEMINI" value="&lt;b&gt;Gemini Vision API&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;AI growth measurement &amp; stage&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="805" width="290" height="108" as="geometry"/>
+        </mxCell>
+        <mxCell id="SMS_API" value="&lt;b&gt;Semaphore SMS API&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Alert requests / responses&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="965" width="290" height="112" as="geometry"/>
+        </mxCell>
+        <mxCell id="BROWSER" value="&lt;b&gt;Web Browser / Dashboard&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Vue.js + Inertia.js&lt;br&gt;Live readings, history, controls and reports&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="540" y="1060" width="630" height="116" as="geometry"/>
+        </mxCell>
+        <mxCell id="USERS" value="&lt;b&gt;Administrator · Faculty · Student&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Role-based permissions&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="540" y="1265" width="630" height="88" as="geometry"/>
+        </mxCell>
+        <mxCell id="RECIPIENTS" value="&lt;b&gt;Designated Recipients&lt;/b&gt;&lt;br&gt;&lt;font style=&quot;font-size: 13px;&quot; color=&quot;#333333&quot;&gt;Mobile SMS alerts&lt;/font&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#f5f5f5;strokeColor=#000000;strokeWidth=1.8;fontSize=15;fontFamily=Arial;fontColor=#000000;align=center;verticalAlign=middle;spacing=8;" vertex="1" parent="1">
+          <mxGeometry x="1390" y="1185" width="290" height="102" as="geometry"/>
+        </mxCell>
+        <mxCell id="note_iot_tunnel" value="Wi-Fi / Internet&#10;HTTPS via Cloudflare Tunnel" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontStyle=2;fontColor=#333333;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="768" y="415" width="172" height="54" as="geometry"/>
+        </mxCell>
+        <mxCell id="note_web_tunnel" value="Via Cloudflare Tunnel" style="text;html=0;align=center;verticalAlign=middle;whiteSpace=wrap;fontSize=13;fontStyle=2;fontColor=#333333;fontFamily=Arial;" vertex="1" parent="1">
+          <mxGeometry x="715" y="975" width="175" height="34" as="geometry"/>
+        </mxCell>
+        <mxCell id="e0" value="Readings" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="SENSORS" target="ESP32">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e1" value="GPIO" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.5;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="ESP32" target="RELAY">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e2" value="" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.35;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="RELAY" target="HUMIDIFIER">
+          <mxGeometry relative="1" as="geometry" x="-0.646870" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+            <Array as="points">
+              <mxPoint x="1185.0" y="151.8"/>
+              <mxPoint x="1185.0" y="106.0"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e3" value="" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.65;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="RELAY" target="LED">
+          <mxGeometry relative="1" as="geometry" x="-0.644588" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+            <Array as="points">
+              <mxPoint x="1185.0" y="183.2"/>
+              <mxPoint x="1185.0" y="228.0"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e4" value="Sensor readings /&#10;command requests" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.22;exitY=1.0;entryX=0.09428571428571425;entryY=0.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="ESP32" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.160000" y="0">
+            <mxPoint x="-88" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e5" value="Actuator&#10;commands" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.3342857142857143;exitY=0.0;entryX=0.78;entryY=1.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="ESP32">
+          <mxGeometry relative="1" as="geometry" x="-0.160000" y="0">
+            <mxPoint x="-52" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e6" value="JPEG uploads /&#10;command requests" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.22;exitY=1.0;entryX=0.6409523809523808;entryY=0.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="CAM" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.080000" y="0">
+            <mxPoint x="86" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e7" value="Capture&#10;commands" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.9263492063492063;exitY=0.0;entryX=0.84;entryY=1.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="CAM">
+          <mxGeometry relative="1" as="geometry" x="-0.080000" y="0">
+            <mxPoint x="54" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e8" value="Latest readings /&#10;actuator states" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.0;exitY=0.3962025316455696;entryX=1.0;entryY=0.38;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="FIREBASE">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-22" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e9" value="Retrieved&#10;actuator states" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.72;entryX=0.0;entryY=0.5468354430379747;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="FIREBASE" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-22" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e10" value="Live updates" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.5;exitY=1.0;entryX=0.0;entryY=0.5;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="FIREBASE" target="BROWSER">
+          <mxGeometry relative="1" as="geometry" x="0.488592" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+            <Array as="points">
+              <mxPoint x="227.5" y="1118.0"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e11" value="Write / query records" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.059544303797468306;entryX=0.0;entryY=0.34;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="MYSQL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e12" value="Retrieved records" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.0;exitY=0.74;entryX=1.0;entryY=0.1891645569620254;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="MYSQL" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e13" value="Save / retrieve photos" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.4370632911392405;entryX=0.0;entryY=0.32;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="STORAGE">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e14" value="Retrieved photos" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.0;exitY=0.74;entryX=1.0;entryY=0.5455189873417722;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="STORAGE" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e15" value="Snapshot analysis" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=1.0;exitY=0.7782278481012658;entryX=0.0;entryY=0.3;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="GEMINI">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e16" value="Growth estimates &amp; stage" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.0;exitY=0.74;entryX=1.0;entryY=0.8985316455696202;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="GEMINI" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e17" value="SMS requests" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.93;exitY=1.0;entryX=0.0;entryY=0.32;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="SMS_API">
+          <mxGeometry relative="1" as="geometry" x="0.254174" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+            <Array as="points">
+              <mxPoint x="1125.9" y="1000.8"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e18" value="API responses" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.0;exitY=0.74;entryX=0.85;entryY=1.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="SMS_API" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="-0.352851" y="0">
+            <mxPoint x="0" y="-14" as="offset"/>
+            <Array as="points">
+              <mxPoint x="1075.5" y="1047.9"/>
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e19" value="SMS delivery" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.5;exitY=1.0;entryX=0.5;entryY=0.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="SMS_API" target="RECIPIENTS">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="60" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e20" value="HTTPS requests" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.24;exitY=0.0;entryX=0.24;entryY=1.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="BROWSER" target="LARAVEL">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="-68" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e21" value="HTTPS responses" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.58;exitY=1.0;entryX=0.58;entryY=0.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="LARAVEL" target="BROWSER">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="72" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e22" value="User actions" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.24;exitY=0.0;entryX=0.24;entryY=1.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="USERS" target="BROWSER">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="-58" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="e23" value="Displayed information" style="edgeStyle=segmentEdgeStyle;rounded=0;html=0;endArrow=block;endFill=1;endSize=6;strokeColor=#000000;strokeWidth=1.6;exitX=0.58;exitY=1.0;entryX=0.58;entryY=0.0;exitPerimeter=0;entryPerimeter=0;labelBackgroundColor=#ffffff;fontSize=14;fontFamily=Arial;fontColor=#111111;" edge="1" parent="1" source="BROWSER" target="USERS">
+          <mxGeometry relative="1" as="geometry" x="0.000000" y="0">
+            <mxPoint x="86" y="0" as="offset"/>
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

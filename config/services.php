@@ -58,4 +58,40 @@ return [
         'token' => env('DEVICE_TOKEN'),
     ],
 
+    'vision' => [
+        // 'yolo' (local offline YOLOv11 on host GPU/CPU) or 'gemini' (cloud Gemini API)
+        'driver' => env('VISION_DRIVER', 'yolo'),
+        'auto_analyze' => filter_var(env('VISION_AUTO_ANALYZE', true), FILTER_VALIDATE_BOOLEAN),
+        // Calibrated from 84 cm inner chamber width spanning ~665 px at 800x600 SVGA
+        'px_per_cm_at_800' => (float) env('VISION_PX_PER_CM', 7.92),
+        'chamber_width_cm' => (float) env('VISION_CHAMBER_WIDTH_CM', 84.0),
+        'yolo' => [
+            'python' => env('YOLO_PYTHON_PATH', storage_path('app/yolo/.venv/bin/python')),
+            'script' => resource_path('python/detect_mushrooms.py'),
+            'model' => env('YOLO_MODEL_PATH', storage_path('app/yolo/best.pt')),
+            'model_name' => env('YOLO_MODEL_NAME', 'yolo11s'),
+            'conf' => (float) env('YOLO_CONF', 0.40),
+            'iou' => (float) env('YOLO_IOU', 0.45),
+            'imgsz' => (int) env('YOLO_IMGSZ', 800),
+            'max_det' => (int) env('YOLO_MAX_DET', 6),
+            'timeout_seconds' => (int) env('YOLO_TIMEOUT_SECONDS', 120),
+        ],
+    ],
+
+    'gemini' => [
+        'api_key' => env('GEMINI_API_KEY'),
+        'model' => env('GEMINI_MODEL', 'gemini-4-hydrogen'),
+        'fallback_models' => array_values(array_filter(array_map(
+            'trim',
+            explode(',', (string) env('GEMINI_FALLBACK_MODELS', '')),
+        ))),
+        'auto_analyze' => filter_var(env('VISION_AUTO_ANALYZE', true), FILTER_VALIDATE_BOOLEAN),
+        // Calibrated from 84 cm inner chamber width spanning ~665 px at 800x600 SVGA
+        'px_per_cm_at_800' => (float) env('VISION_PX_PER_CM', 7.92),
+        'chamber_width_cm' => (float) env('VISION_CHAMBER_WIDTH_CM', 84.0),
+        'timeout_seconds' => (int) env('GEMINI_TIMEOUT_SECONDS', 75),
+        'retry_attempts' => max(1, (int) env('GEMINI_RETRY_ATTEMPTS', 3)),
+        'retry_delay_seconds' => max(0, (int) env('GEMINI_RETRY_DELAY_SECONDS', 3)),
+    ],
+
 ];

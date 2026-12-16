@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\CameraSnapshotController;
 use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Models\UserLog;
+use App\Services\GrowthVisionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Cache;
@@ -15,7 +16,7 @@ use Inertia\Response;
 
 class CameraController extends Controller
 {
-    public function index(Request $request): Response
+    public function index(Request $request, GrowthVisionService $vision): Response
     {
         $cycleId = $request->query('cycle_id');
         $date = $request->query('date');
@@ -31,7 +32,16 @@ class CameraController extends Controller
             ->when($date, fn ($q) => $q->whereDate('captured_date', $date))
             ->orderByDesc('captured_date')
             ->orderByDesc('id')
-            ->get(['id', 'growing_cycle_id', 'file_path', 'file_name', 'flush_number', 'captured_date', 'notes', 'uploaded_by', 'created_at']);
+            ->get([
+                'id', 'growing_cycle_id', 'file_path', 'file_name', 'flush_number',
+                'captured_date', 'notes', 'uploaded_by', 'created_at',
+                'ai_status', 'ai_model', 'ai_growth_stage', 'ai_summary',
+                'ai_pin_count', 'ai_avg_height_cm', 'ai_max_height_cm',
+                'ai_avg_cap_diameter_cm', 'ai_max_cap_diameter_cm',
+                'ai_detections', 'ai_annotated_path', 'ai_error', 'ai_analyzed_at',
+            ]);
+
+        $vision->attachGrowthDeltas($snapshots, lookupPriorForFirst: $date !== null);
 
         return Inertia::render('camera/Index', [
             'snapshots' => $snapshots,
@@ -98,6 +108,11 @@ class CameraController extends Controller
     {
         $fileName = $cameraSnapshot->file_name;
         Storage::disk('public')->delete($cameraSnapshot->file_path);
+
+        if ($cameraSnapshot->ai_annotated_path !== null) {
+            Storage::disk('public')->delete($cameraSnapshot->ai_annotated_path);
+        }
+
         $cameraSnapshot->delete();
 
         UserLog::record('Deleted camera snapshot', $fileName);

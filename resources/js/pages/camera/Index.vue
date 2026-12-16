@@ -6,8 +6,6 @@ import {
     X,
     Trash2,
     Filter,
-    ChevronLeft,
-    ChevronRight,
     ImageIcon,
     CalendarDays,
     Loader2,
@@ -15,6 +13,8 @@ import {
 import axios from 'axios';
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import { toast } from 'vue-sonner';
+import SnapshotLightbox from '@/components/SnapshotLightbox.vue';
+import { deltaToneClass, formatCompactDelta } from '@/lib/growthStage';
 import * as camera from '@/routes/camera';
 import type { CameraSnapshot, GrowingCycle } from '@/types';
 
@@ -734,6 +734,76 @@ function formatTime(iso: string | null | undefined): string {
                                 }}
                             </span>
                         </div>
+                        <!-- Minimal Measurement Pill (only when mushrooms were measured) -->
+                        <div
+                            v-if="
+                                snap.ai_status === 'completed' &&
+                                (snap.ai_max_height_cm !== null ||
+                                    snap.ai_max_cap_diameter_cm !== null)
+                            "
+                            class="pointer-events-none absolute right-1.5 bottom-1.5 left-1.5 flex flex-col gap-0.5 rounded-lg bg-black/70 px-2 py-1 text-[10px] leading-tight font-semibold text-white backdrop-blur-xs transition group-hover:opacity-0"
+                        >
+                            <div
+                                v-if="
+                                    snap.ai_max_height_cm !== null &&
+                                    snap.ai_max_height_cm !== undefined
+                                "
+                                class="flex items-center justify-between gap-1"
+                            >
+                                <span class="text-emerald-300">
+                                    H {{ snap.ai_max_height_cm }} cm
+                                </span>
+                                <span
+                                    v-if="
+                                        formatCompactDelta(
+                                            snap.ai_delta?.max_height_cm,
+                                        )
+                                    "
+                                    :class="
+                                        deltaToneClass(
+                                            snap.ai_delta?.max_height_cm,
+                                            true,
+                                        )
+                                    "
+                                >
+                                    {{
+                                        formatCompactDelta(
+                                            snap.ai_delta?.max_height_cm,
+                                        )
+                                    }}
+                                </span>
+                            </div>
+                            <div
+                                v-if="
+                                    snap.ai_max_cap_diameter_cm !== null &&
+                                    snap.ai_max_cap_diameter_cm !== undefined
+                                "
+                                class="flex items-center justify-between gap-1"
+                            >
+                                <span class="text-amber-300">
+                                    Cap {{ snap.ai_max_cap_diameter_cm }} cm
+                                </span>
+                                <span
+                                    v-if="
+                                        formatCompactDelta(
+                                            snap.ai_delta?.max_cap_diameter_cm,
+                                        )
+                                    "
+                                    :class="
+                                        deltaToneClass(
+                                            snap.ai_delta?.max_cap_diameter_cm,
+                                            true,
+                                        )
+                                    "
+                                >
+                                    {{
+                                        formatCompactDelta(
+                                            snap.ai_delta?.max_cap_diameter_cm,
+                                        )
+                                    }}
+                                </span>
+                            </div>
+                        </div>
                         <!-- Overlay -->
                         <div
                             class="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-black/70 via-transparent to-transparent p-2 opacity-0 transition duration-200 group-hover:opacity-100"
@@ -966,96 +1036,28 @@ function formatTime(iso: string | null | undefined): string {
         </Transition>
     </Teleport>
 
-    <!-- Lightbox -->
-    <Teleport to="body">
-        <Transition
-            enter-active-class="transition duration-200"
-            enter-from-class="opacity-0"
-            leave-active-class="transition duration-150"
-            leave-to-class="opacity-0"
-        >
-            <div
-                v-if="lightboxSnap"
-                class="fixed inset-0 z-50 flex items-center justify-center"
-                style="background: rgba(0, 0, 0, 0.93)"
-                @click="lightboxSnap = null"
-            >
-                <button
-                    class="absolute top-4 right-4 z-10 rounded-full bg-card p-2 text-foreground backdrop-blur-sm hover:bg-muted dark:bg-slate-800/80 dark:text-white"
-                    @click="lightboxSnap = null"
-                >
-                    <X class="h-5 w-5" />
-                </button>
-                <button
-                    class="absolute left-2 z-10 rounded-full bg-card p-2 text-foreground hover:bg-muted disabled:opacity-30 sm:left-4 dark:bg-slate-800/80 dark:text-white"
-                    :disabled="lightboxIdx === 0"
-                    @click.stop="lightboxPrev"
-                >
-                    <ChevronLeft class="h-5 w-5" />
-                </button>
-                <div
-                    class="flex max-h-screen max-w-5xl flex-col items-center gap-3 p-4"
-                    @click.stop
-                >
-                    <img
-                        :src="`/storage/${lightboxSnap.file_path}`"
-                        :alt="lightboxSnap.file_name"
-                        class="max-h-[80vh] rounded-2xl object-contain shadow-2xl"
-                    />
-                    <div class="text-center">
-                        <p
-                            class="text-sm font-semibold text-foreground dark:text-white"
-                        >
-                            {{ formatDate(lightboxSnap.captured_date ?? null) }}
-                            <span v-if="lightboxSnap.created_at">
-                                • {{ formatTime(lightboxSnap.created_at) }}
-                            </span>
-                        </p>
-                        <p
-                            class="flex items-center justify-center gap-2 text-xs text-muted-foreground dark:text-slate-400"
-                        >
-                            <span v-if="snapshotNumberMap.has(lightboxSnap.id)">
-                                Snapshot
-                                {{ snapshotNumberMap.get(lightboxSnap.id) }}
-                            </span>
-                            <span
-                                class="rounded-md px-1.5 py-0.5 text-[10px] font-semibold"
-                                :class="
-                                    SOURCE_BADGES[
-                                        getSnapshotSource(lightboxSnap)
-                                    ].classes
-                                "
-                            >
-                                {{
-                                    SOURCE_BADGES[
-                                        getSnapshotSource(lightboxSnap)
-                                    ].label
-                                }}
-                            </span>
-                        </p>
-                        <p
-                            v-if="lightboxSnap.notes"
-                            class="mt-1 text-sm text-foreground/80 dark:text-slate-300"
-                        >
-                            {{ lightboxSnap.notes }}
-                        </p>
-                    </div>
-                    <p
-                        class="text-xs text-muted-foreground/80 dark:text-slate-500"
-                    >
-                        {{ lightboxIdx + 1 }} / {{ orderedSnapshots.length }}
-                    </p>
-                </div>
-                <button
-                    class="absolute right-2 z-10 rounded-full bg-card p-2 text-foreground hover:bg-muted disabled:opacity-30 sm:right-4 dark:bg-slate-800/80 dark:text-white"
-                    :disabled="lightboxIdx === orderedSnapshots.length - 1"
-                    @click.stop="lightboxNext"
-                >
-                    <ChevronRight class="h-5 w-5" />
-                </button>
-            </div>
-        </Transition>
-    </Teleport>
+    <SnapshotLightbox
+        :snapshot="lightboxSnap"
+        :index="lightboxIdx"
+        :total="orderedSnapshots.length"
+        :snapshot-number="
+            lightboxSnap ? snapshotNumberMap.get(lightboxSnap.id) : undefined
+        "
+        :source-badge="
+            lightboxSnap ? SOURCE_BADGES[getSnapshotSource(lightboxSnap)] : null
+        "
+        :formatted-date="
+            lightboxSnap ? formatDate(lightboxSnap.captured_date ?? null) : ''
+        "
+        :formatted-time="
+            lightboxSnap?.created_at
+                ? formatTime(lightboxSnap.created_at)
+                : null
+        "
+        @close="lightboxSnap = null"
+        @prev="lightboxPrev"
+        @next="lightboxNext"
+    />
 
     <!-- Delete Confirmation Modal -->
     <Teleport to="body">

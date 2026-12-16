@@ -6,6 +6,7 @@ use App\Models\GrowingCycle;
 use App\Models\MushroomMeasurement;
 use App\Models\SensorReading;
 use App\Models\UserLog;
+use App\Services\GrowthVisionService;
 use App\Services\ThresholdService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -249,10 +250,23 @@ class GrowingCycleController extends Controller
                     'pin_measurements', 'fruiting_body_count', 'bags_harvested', 'notes',
                 ])),
 
-            'snapshots' => Inertia::defer(fn () => $cycle->snapshots()
-                ->orderByDesc('captured_date')
-                ->orderByDesc('id')
-                ->get(['id', 'file_path', 'file_name', 'flush_number', 'captured_date', 'notes'])),
+            'snapshots' => Inertia::defer(function () use ($cycle) {
+                $snapshots = $cycle->snapshots()
+                    ->orderByDesc('captured_date')
+                    ->orderByDesc('id')
+                    ->get([
+                        'id', 'growing_cycle_id', 'file_path', 'file_name', 'flush_number',
+                        'captured_date', 'notes', 'created_at',
+                        'ai_status', 'ai_model', 'ai_growth_stage', 'ai_summary',
+                        'ai_pin_count', 'ai_avg_height_cm', 'ai_max_height_cm',
+                        'ai_avg_cap_diameter_cm', 'ai_max_cap_diameter_cm',
+                        'ai_detections', 'ai_annotated_path', 'ai_error', 'ai_analyzed_at',
+                    ]);
+
+                app(GrowthVisionService::class)->attachGrowthDeltas($snapshots);
+
+                return $snapshots;
+            }),
         ]);
     }
 

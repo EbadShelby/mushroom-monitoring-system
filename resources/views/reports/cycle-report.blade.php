@@ -21,6 +21,8 @@
         .meta-label { font-size: 9px; font-weight: 600; text-transform: uppercase; color: #6b7280; margin-bottom: 3px; }
         .meta-value { font-size: 13px; font-weight: 700; color: #166534; }
         table { width: 100%; border-collapse: collapse; font-size: 10px; }
+        thead { display: table-header-group; }
+        tr { page-break-inside: avoid; }
         thead tr { background: #166534; color: #fff; }
         thead th { padding: 7px 10px; text-align: left; font-weight: 600; font-size: 10px; }
         tbody tr:nth-child(even) { background: #f0fdf4; }
@@ -31,6 +33,9 @@
         .breach-num { font-size: 22px; font-weight: 700; color: #ca8a04; }
         .breach-card.ok .breach-num { color: #15803d; }
         .breach-label { font-size: 9px; color: #6b7280; margin-top: 2px; }
+        .delta-up { color: #15803d; font-weight: 700; font-size: 9px; }
+        .delta-down { color: #b45309; font-weight: 700; font-size: 9px; }
+        .delta-flat { color: #64748b; font-size: 9px; }
         .footer { margin: 24px 32px 0; border-top: 1px solid #e2e8f0; padding-top: 10px; font-size: 9px; color: #94a3b8; display: flex; justify-content: space-between; }
     </style>
 </head>
@@ -228,6 +233,84 @@
         @endforeach
     </div>
     @endif
+</div>
+@endif
+
+<!-- Camera Growth Progression -->
+@if(isset($growthSnapshots) && $growthSnapshots->count())
+@php
+    $formatDelta = static function (?float $val): ?array {
+        if ($val === null) {
+            return null;
+        }
+        if ($val > 0) {
+            return ['text' => '+' . number_format($val, 1) . ' cm', 'class' => 'delta-up'];
+        }
+        if ($val < 0) {
+            return ['text' => number_format($val, 1) . ' cm', 'class' => 'delta-down'];
+        }
+
+        return ['text' => '0.0 cm', 'class' => 'delta-flat'];
+    };
+
+    $formatCaptureTimestamp = static function ($snap): string {
+        if (preg_match('/^(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})\d{2}_/', (string) $snap->file_name, $m) === 1) {
+            return \Carbon\Carbon::createFromFormat('Y-m-d H:i', "{$m[1]}-{$m[2]}-{$m[3]} {$m[4]}:{$m[5]}")
+                ->format('M d, Y h:i A');
+        }
+        if ($snap->created_at) {
+            return \Carbon\Carbon::parse($snap->created_at)->format('M d, Y h:i A');
+        }
+
+        return \Carbon\Carbon::parse($snap->captured_date)->format('M d, Y');
+    };
+@endphp
+<div class="section">
+    <div class="section-title">
+        Growth Progression ({{ $growthSnapshots->count() }} captures{{ ($growthSummary['peak_height_cm'] ?? null) !== null ? ' · Peak H: ' . number_format($growthSummary['peak_height_cm'], 1) . ' cm' : '' }}{{ ($growthSummary['peak_cap_cm'] ?? null) !== null ? ' · Peak Cap: ' . number_format($growthSummary['peak_cap_cm'], 1) . ' cm' : '' }})
+    </div>
+    <table>
+        <thead>
+            <tr>
+                <th>Capture</th>
+                <th>Max Height (cm)</th>
+                <th>Max Cap (cm)</th>
+                <th>Avg Height (cm)</th>
+                <th>Avg Cap (cm)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach($growthSnapshots as $snap)
+            @php
+                $delta = $snap->getAttribute('ai_delta');
+                $hDelta = is_array($delta) ? $formatDelta($delta['max_height_cm'] ?? null) : null;
+                $cDelta = is_array($delta) ? $formatDelta($delta['max_cap_diameter_cm'] ?? null) : null;
+                $isBaseline = is_array($delta) && ! empty($delta['is_baseline']);
+            @endphp
+            <tr>
+                <td>{{ $formatCaptureTimestamp($snap) }}</td>
+                <td>
+                    <strong>{{ $snap->ai_max_height_cm !== null ? number_format($snap->ai_max_height_cm, 1) : '—' }}</strong>
+                    @if($hDelta)
+                        <span class="{{ $hDelta['class'] }}">({{ $hDelta['text'] }})</span>
+                    @elseif($isBaseline && $snap->ai_max_height_cm !== null)
+                        <span class="delta-flat">(baseline)</span>
+                    @endif
+                </td>
+                <td>
+                    <strong>{{ $snap->ai_max_cap_diameter_cm !== null ? number_format($snap->ai_max_cap_diameter_cm, 1) : '—' }}</strong>
+                    @if($cDelta)
+                        <span class="{{ $cDelta['class'] }}">({{ $cDelta['text'] }})</span>
+                    @elseif($isBaseline && $snap->ai_max_cap_diameter_cm !== null)
+                        <span class="delta-flat">(baseline)</span>
+                    @endif
+                </td>
+                <td>{{ $snap->ai_avg_height_cm !== null ? number_format($snap->ai_avg_height_cm, 1) : '—' }}</td>
+                <td>{{ $snap->ai_avg_cap_diameter_cm !== null ? number_format($snap->ai_avg_cap_diameter_cm, 1) : '—' }}</td>
+            </tr>
+            @endforeach
+        </tbody>
+    </table>
 </div>
 @endif
 

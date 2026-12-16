@@ -6,6 +6,7 @@ use App\Models\ActuatorLog;
 use App\Models\AlertLog;
 use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
+use App\Services\GrowthVisionService;
 use App\Services\HumidifierMistService;
 use App\Services\ThresholdService;
 use App\Support\LedSchedule;
@@ -20,6 +21,7 @@ class DashboardController extends Controller
     public function __construct(
         private HumidifierMistService $mist,
         private ThresholdService $thresholdService,
+        private GrowthVisionService $vision,
     ) {}
 
     public function index(Request $request): Response
@@ -56,13 +58,20 @@ class DashboardController extends Controller
                 $snapshot = CameraSnapshot::where('growing_cycle_id', $activeCycle->id)
                     ->orderByDesc('captured_date')
                     ->orderByDesc('id')
-                    ->first(['id', 'file_path', 'file_name', 'flush_number', 'captured_date']);
+                    ->first([
+                        'id', 'growing_cycle_id', 'file_path', 'file_name', 'flush_number',
+                        'captured_date', 'created_at', 'ai_status', 'ai_growth_stage',
+                        'ai_summary', 'ai_pin_count', 'ai_avg_height_cm', 'ai_max_height_cm',
+                        'ai_avg_cap_diameter_cm', 'ai_max_cap_diameter_cm', 'ai_detections',
+                        'ai_annotated_path', 'ai_analyzed_at',
+                    ]);
 
                 if ($snapshot) {
                     $snapshot->setAttribute(
                         'snapshot_number',
                         CameraSnapshot::where('growing_cycle_id', $activeCycle->id)->count()
                     );
+                    $this->vision->attachDeltaForSnapshot($snapshot);
                 }
 
                 return $snapshot;

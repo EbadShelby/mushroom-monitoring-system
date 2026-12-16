@@ -23,6 +23,12 @@ import axios from 'axios';
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 import { toast } from 'vue-sonner';
 import VueApexCharts from 'vue3-apexcharts';
+import {
+    deltaToneClass,
+    formatCompactDelta,
+    formatElapsedHours,
+    formatGrowthDelta,
+} from '@/lib/growthStage';
 import { dashboard } from '@/routes';
 import { refill as refillHumidifierTank } from '@/routes/actuators/humidifier';
 import { useSensorStore } from '@/stores/useSensorStore';
@@ -75,8 +81,51 @@ watch(
     { immediate: true },
 );
 
+const lightboxViewMode = ref<'annotated' | 'original'>('annotated');
+
+watch(
+    () => [props.latestSnapshot?.id, props.latestSnapshot?.ai_annotated_path],
+    () => {
+        lightboxViewMode.value = props.latestSnapshot?.ai_annotated_path
+            ? 'annotated'
+            : 'original';
+    },
+    { immediate: true },
+);
+
+const latestHasMeasurements = computed(
+    () =>
+        props.latestSnapshot?.ai_status === 'completed' &&
+        ((props.latestSnapshot.ai_max_height_cm !== null &&
+            props.latestSnapshot.ai_max_height_cm !== undefined) ||
+            (props.latestSnapshot.ai_max_cap_diameter_cm !== null &&
+                props.latestSnapshot.ai_max_cap_diameter_cm !== undefined)),
+);
+
 const snapshotImage = computed(() => {
+    if (latestHasMeasurements.value && props.latestSnapshot?.ai_annotated_path) {
+        return `/storage/${props.latestSnapshot.ai_annotated_path}`;
+    }
+
     return props.latestSnapshot?.file_path
+        ? `/storage/${props.latestSnapshot.file_path}`
+        : null;
+});
+
+const lightboxSnapshotImage = computed(() => {
+    if (!props.latestSnapshot) {
+        return null;
+    }
+
+    if (
+        lightboxViewMode.value === 'annotated' &&
+        latestHasMeasurements.value &&
+        props.latestSnapshot.ai_annotated_path
+    ) {
+        return `/storage/${props.latestSnapshot.ai_annotated_path}`;
+    }
+
+    return props.latestSnapshot.file_path
         ? `/storage/${props.latestSnapshot.file_path}`
         : null;
 });
@@ -1462,7 +1511,7 @@ function formatDuration(totalSeconds: number): string {
 
                     <div v-else-if="snapshotImage">
                         <div
-                            class="cursor-pointer overflow-hidden rounded-lg border border-border/50 ring-offset-background transition-all hover:ring-2 hover:ring-emerald-500/50"
+                            class="relative cursor-pointer overflow-hidden rounded-lg border border-border/50 ring-offset-background transition-all hover:ring-2 hover:ring-emerald-500/50"
                             @click="showLightbox = true"
                         >
                             <img
@@ -1474,6 +1523,86 @@ function formatDuration(totalSeconds: number): string {
                         <p class="mt-2 text-xs text-muted-foreground">
                             {{ snapshotLabel }}
                         </p>
+                        <div
+                            v-if="latestHasMeasurements && latestSnapshot"
+                            class="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs"
+                        >
+                            <span
+                                v-if="
+                                    latestSnapshot.ai_max_height_cm !== null &&
+                                    latestSnapshot.ai_max_height_cm !==
+                                        undefined
+                                "
+                                class="text-muted-foreground"
+                            >
+                                Max H
+                                <strong class="text-foreground"
+                                    >{{ latestSnapshot.ai_max_height_cm }}
+                                    cm</strong
+                                >
+                                <span
+                                    v-if="
+                                        formatCompactDelta(
+                                            latestSnapshot.ai_delta
+                                                ?.max_height_cm,
+                                        )
+                                    "
+                                    class="ml-0.5 font-semibold"
+                                    :class="
+                                        deltaToneClass(
+                                            latestSnapshot.ai_delta
+                                                ?.max_height_cm,
+                                        )
+                                    "
+                                >
+                                    ({{
+                                        formatCompactDelta(
+                                            latestSnapshot.ai_delta
+                                                ?.max_height_cm,
+                                        )
+                                    }})
+                                </span>
+                            </span>
+                            <span
+                                v-if="
+                                    latestSnapshot.ai_max_cap_diameter_cm !==
+                                        null &&
+                                    latestSnapshot.ai_max_cap_diameter_cm !==
+                                        undefined
+                                "
+                                class="text-muted-foreground"
+                            >
+                                &bull; Max Cap
+                                <strong class="text-foreground"
+                                    >{{
+                                        latestSnapshot.ai_max_cap_diameter_cm
+                                    }}
+                                    cm</strong
+                                >
+                                <span
+                                    v-if="
+                                        formatCompactDelta(
+                                            latestSnapshot.ai_delta
+                                                ?.max_cap_diameter_cm,
+                                        )
+                                    "
+                                    class="ml-0.5 font-semibold"
+                                    :class="
+                                        deltaToneClass(
+                                            latestSnapshot.ai_delta
+                                                ?.max_cap_diameter_cm,
+                                        )
+                                    "
+                                >
+                                    ({{
+                                        formatCompactDelta(
+                                            latestSnapshot.ai_delta
+                                                ?.max_cap_diameter_cm,
+                                        )
+                                    }})
+                                </span>
+                            </span>
+                        </div>
                     </div>
                     <div
                         v-else
@@ -1571,9 +1700,8 @@ function formatDuration(totalSeconds: number): string {
             leave-to-class="opacity-0 scale-95"
         >
             <div
-                v-if="showLightbox && snapshotImage"
-                class="fixed inset-0 z-100 flex items-center justify-center"
-                style="background: rgba(0, 0, 0, 0.93)"
+                v-if="showLightbox && lightboxSnapshotImage"
+                class="fixed inset-0 z-100 flex items-center justify-center bg-black/93 p-4"
                 @click.self="showLightbox = false"
             >
                 <button
@@ -1582,11 +1710,139 @@ function formatDuration(totalSeconds: number): string {
                 >
                     <X class="h-5 w-5" />
                 </button>
-                <img
-                    :src="snapshotImage"
-                    :alt="snapshotAlt"
-                    class="max-h-[90vh] max-w-[90vw] rounded-xl object-contain shadow-2xl ring-1 ring-white/10"
-                />
+                <div class="flex flex-col items-center gap-3" @click.stop>
+                    <div
+                        v-if="
+                            latestHasMeasurements &&
+                            latestSnapshot?.ai_annotated_path
+                        "
+                        class="inline-flex rounded-xl border border-white/15 bg-slate-900/90 p-1 text-xs font-medium"
+                    >
+                        <button
+                            type="button"
+                            class="rounded-lg px-3 py-1.5 transition"
+                            :class="
+                                lightboxViewMode === 'annotated'
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'text-slate-300 hover:text-white'
+                            "
+                            @click="lightboxViewMode = 'annotated'"
+                        >
+                            Measured
+                        </button>
+                        <button
+                            type="button"
+                            class="rounded-lg px-3 py-1.5 transition"
+                            :class="
+                                lightboxViewMode === 'original'
+                                    ? 'bg-slate-700 text-white'
+                                    : 'text-slate-300 hover:text-white'
+                            "
+                            @click="lightboxViewMode = 'original'"
+                        >
+                            Original
+                        </button>
+                    </div>
+                    <img
+                        :src="lightboxSnapshotImage"
+                        :alt="snapshotAlt"
+                        class="max-h-[78vh] max-w-[90vw] rounded-xl object-contain shadow-2xl ring-1 ring-white/10"
+                    />
+                    <p
+                        v-if="latestHasMeasurements && latestSnapshot"
+                        class="max-w-xl text-center text-xs text-slate-300"
+                    >
+                        <template
+                            v-if="
+                                latestSnapshot.ai_max_height_cm !== null &&
+                                latestSnapshot.ai_max_height_cm !== undefined
+                            "
+                        >
+                            Max H
+                            <span class="font-semibold text-emerald-400"
+                                >{{ latestSnapshot.ai_max_height_cm }} cm</span
+                            >
+                            <span
+                                v-if="
+                                    formatGrowthDelta(
+                                        latestSnapshot.ai_delta?.max_height_cm,
+                                    )
+                                "
+                                class="font-semibold"
+                                :class="
+                                    deltaToneClass(
+                                        latestSnapshot.ai_delta?.max_height_cm,
+                                        true,
+                                    )
+                                "
+                            >
+                                ({{
+                                    formatGrowthDelta(
+                                        latestSnapshot.ai_delta?.max_height_cm,
+                                    )
+                                }})
+                            </span>
+                        </template>
+                        <template
+                            v-if="
+                                latestSnapshot.ai_max_cap_diameter_cm !==
+                                    null &&
+                                latestSnapshot.ai_max_cap_diameter_cm !==
+                                    undefined
+                            "
+                        >
+                            &bull; Max Cap
+                            <span class="font-semibold text-amber-300"
+                                >{{
+                                    latestSnapshot.ai_max_cap_diameter_cm
+                                }}
+                                cm</span
+                            >
+                            <span
+                                v-if="
+                                    formatGrowthDelta(
+                                        latestSnapshot.ai_delta
+                                            ?.max_cap_diameter_cm,
+                                    )
+                                "
+                                class="font-semibold"
+                                :class="
+                                    deltaToneClass(
+                                        latestSnapshot.ai_delta
+                                            ?.max_cap_diameter_cm,
+                                        true,
+                                    )
+                                "
+                            >
+                                ({{
+                                    formatGrowthDelta(
+                                        latestSnapshot.ai_delta
+                                            ?.max_cap_diameter_cm,
+                                    )
+                                }})
+                            </span>
+                        </template>
+                        <template
+                            v-if="
+                                formatElapsedHours(
+                                    latestSnapshot.ai_delta
+                                        ?.hours_since_previous,
+                                )
+                            "
+                        >
+                            <span class="text-slate-400">
+                                · vs
+                                {{
+                                    formatElapsedHours(
+                                        latestSnapshot.ai_delta
+                                            ?.hours_since_previous,
+                                    )
+                                }}
+                                earlier
+                            </span>
+                        </template>
+                    </p>
+                </div>
             </div>
         </Transition>
     </Teleport>
