@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, router, usePage } from '@inertiajs/vue3';
+import { Head, router, usePage, usePoll } from '@inertiajs/vue3';
 import {
     Camera,
     Upload,
@@ -11,7 +11,7 @@ import {
     Loader2,
 } from '@lucide/vue';
 import axios from 'axios';
-import { ref, computed, onMounted, onUnmounted } from 'vue';
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue';
 import { toast } from 'vue-sonner';
 import SnapshotLightbox from '@/components/SnapshotLightbox.vue';
 import { deltaToneClass, formatCompactDelta } from '@/lib/growthStage';
@@ -333,10 +333,14 @@ async function submitUpload() {
     }
 
     try {
-        await axios.post('/api/camera/upload', fd, {
+        const res = await axios.post('/api/camera/upload', fd, {
             headers: { 'Content-Type': 'multipart/form-data' },
         });
-        toast.success('Photo uploaded!');
+        toast.success(
+            res.data?.snapshot?.ai_status === 'pending'
+                ? 'Photo uploaded! Measuring automatically...'
+                : 'Photo uploaded!',
+        );
         showUpload.value = false;
         clearPhoto();
         router.reload({ only: ['snapshots'] });
@@ -431,12 +435,57 @@ async function confirmDelete() {
     }
 }
 
+// ── Live polling while any snapshot is being measured ─────────────────────────
+const hasPendingSnapshots = computed(() =>
+    props.snapshots.some((snap) => snap.ai_status === 'pending'),
+);
+
+const { start: startPendingPoll, stop: stopPendingPoll } = usePoll(
+    4000,
+    { only: ['snapshots'] },
+    { autoStart: false },
+);
+
+watch(
+    hasPendingSnapshots,
+    (pending) => {
+        if (pending) {
+            startPendingPoll();
+        } else {
+            stopPendingPoll();
+        }
+    },
+    { immediate: true },
+);
+
 // ── Lightbox ──────────────────────────────────────────────────────────────────
 const orderedSnapshots = computed(() =>
     groupedSnapshots.value.flatMap((g) => g.items),
 );
 const lightboxSnap = ref<CameraSnapshot | null>(null);
 const lightboxIdx = ref(0);
+
+watch(
+    () => props.snapshots,
+    (next) => {
+        if (!lightboxSnap.value) {
+            return;
+        }
+
+        const updated = next.find((s) => s.id === lightboxSnap.value?.id);
+
+        if (updated) {
+            lightboxSnap.value = updated;
+            const nextIdx = orderedSnapshots.value.findIndex(
+                (s) => s.id === updated.id,
+            );
+
+            if (nextIdx !== -1) {
+                lightboxIdx.value = nextIdx;
+            }
+        }
+    },
+);
 
 function openLightbox(snap: CameraSnapshot) {
     lightboxSnap.value = snap;
@@ -803,6 +852,14 @@ function formatTime(iso: string | null | undefined): string {
                                     }}
                                 </span>
                             </div>
+                        </div>
+                        <!-- Pending measurement badge -->
+                        <div
+                            v-else-if="snap.ai_status === 'pending'"
+                            class="pointer-events-none absolute right-1.5 bottom-1.5 left-1.5 flex items-center justify-center gap-1.5 rounded-lg bg-black/75 px-2 py-1 text-[10px] font-semibold text-sky-200 backdrop-blur-xs transition group-hover:opacity-0"
+                        >
+                            <Loader2 class="h-3 w-3 animate-spin" />
+                            Measuring…
                         </div>
                         <!-- Overlay -->
                         <div

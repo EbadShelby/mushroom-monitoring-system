@@ -1,11 +1,7 @@
 <script setup lang="ts">
 import { ChevronLeft, ChevronRight, Loader2, X } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
-import {
-    deltaToneClass,
-    formatElapsedHours,
-    formatGrowthDelta,
-} from '@/lib/growthStage';
+import { deltaToneClass, formatGrowthDelta } from '@/lib/growthStage';
 import type { CameraSnapshot } from '@/types';
 
 const props = withDefaults(
@@ -53,12 +49,6 @@ watch(
         viewMode.value = hasAnnotated.value ? 'annotated' : 'original';
     },
     { immediate: true },
-);
-
-const hasDistinctCapBoxes = computed(() =>
-    (props.snapshot?.ai_detections ?? []).some(
-        (d) => JSON.stringify(d.cap_box) !== JSON.stringify(d.body_box),
-    ),
 );
 
 const imageSrc = computed(() => {
@@ -341,57 +331,6 @@ const imageSrc = computed(() => {
                                 <span class="text-amber-400"
                                     >Cap: {{ det.cap_diameter_cm }} cm</span
                                 >
-                            </span>
-                        </div>
-
-                        <div
-                            class="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t border-white/10 pt-2 text-[10px] text-slate-400"
-                        >
-                            <div class="flex items-center gap-3">
-                                <span class="inline-flex items-center gap-1">
-                                    <span
-                                        class="h-2 w-2 rounded-xs bg-emerald-500"
-                                    />
-                                    {{
-                                        hasDistinctCapBoxes
-                                            ? 'Height'
-                                            : 'Measured box (H × Cap)'
-                                    }}
-                                </span>
-                                <span
-                                    v-if="hasDistinctCapBoxes"
-                                    class="inline-flex items-center gap-1"
-                                >
-                                    <span
-                                        class="h-2 w-2 rounded-xs bg-amber-500"
-                                    />
-                                    Cap
-                                </span>
-                            </div>
-                            <span v-if="snapshot.ai_delta">
-                                <template v-if="snapshot.ai_delta.is_baseline">
-                                    Baseline capture
-                                </template>
-                                <template
-                                    v-else-if="
-                                        formatElapsedHours(
-                                            snapshot.ai_delta
-                                                .hours_since_previous,
-                                        )
-                                    "
-                                >
-                                    Change vs
-                                    {{
-                                        formatElapsedHours(
-                                            snapshot.ai_delta
-                                                .hours_since_previous,
-                                        )
-                                    }}
-                                    earlier
-                                </template>
-                                <template v-else>
-                                    Change vs previous capture
-                                </template>
                             </span>
                         </div>
                     </div>

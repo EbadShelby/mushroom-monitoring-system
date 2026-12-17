@@ -4,6 +4,7 @@ use App\Models\CameraSnapshot;
 use App\Models\GrowingCycle;
 use App\Models\User;
 use App\Services\GrowthVisionService;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Process;
 use Illuminate\Support\Facades\Storage;
@@ -624,4 +625,103 @@ test('cycle pdf report includes growth progression data when measured snapshots 
         ->and($html)->toContain('+7.6 cm')
         ->and($html)->toContain('+5.2 cm')
         ->and($html)->toContain('(baseline)');
+});
+
+test('manual web photo upload queues pending analysis and yolo command measures it', function () {
+    $user = User::factory()->create(['role' => 'admin']);
+    $cycle = GrowingCycle::create([
+        'name' => 'Demo Cycle',
+        'mushroom_variety' => 'Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => '2026-12-01',
+        'status' => 'active',
+    ]);
+
+    // Create a symlink for python to mirror uv venv behavior under php-fpm
+    $tmpDir = sys_get_temp_dir().'/yolo-link-test-'.uniqid();
+    mkdir($tmpDir, 0755, true);
+    $pythonLink = $tmpDir.'/python';
+    symlink(PHP_BINARY, $pythonLink);
+    $fakeModel = $tmpDir.'/best.pt';
+    file_put_contents($fakeModel, 'weights');
+
+    try {
+        config([
+            'services.vision.driver' => 'yolo',
+            'services.vision.auto_analyze' => true,
+            'services.vision.yolo.python' => $pythonLink,
+            'services.vision.yolo.script' => resource_path('python/detect_mushrooms.py'),
+            'services.vision.yolo.model' => $fakeModel,
+            'services.vision.yolo.model_name' => 'yolo11s',
+        ]);
+
+        $response = $this->actingAs($user)->postJson('/api/camera/upload', [
+            'growing_cycle_id' => $cycle->id,
+            'captured_date' => '2026-12-11',
+            'notes' => 'Live defense demo',
+            'photo' => UploadedFile::fake()->image('chamber.jpg', 800, 600),
+        ]);
+
+        $response->assertOk()
+            ->assertJsonPath('success', true)
+            ->assertJsonPath('snapshot.ai_status', 'pending');
+
+        $snapshot = CameraSnapshot::firstOrFail();
+        $diskPath = Storage::disk('public')->path($snapshot->file_path);
+
+        Process::fake([
+            '*' => Process::result(output: json_encode([
+                'model' => 'best',
+                'device' => 'cuda:0',
+                'results' => [
+                    $diskPath => [
+                        ['box_2d' => [200, 500, 320, 610], 'conf' => 0.92],
+                    ],
+                ],
+            ], JSON_THROW_ON_ERROR)),
+        ]);
+
+        $this->artisan('camera:analyze-pending', ['--limit' => 10])
+            ->assertExitCode(0);
+
+        $snapshot->refresh();
+
+        expect($snapshot->ai_status)->toBe('completed')
+            ->and($snapshot->ai_model)->toBe('yolo11s')
+            ->and($snapshot->ai_pin_count)->toBe(1)
+            ->and($snapshot->ai_max_height_cm)->toBe(9.1)
+            ->and($snapshot->ai_max_cap_diameter_cm)->toBe(11.1)
+            ->and($snapshot->ai_annotated_path)->not->toBeNull();
+
+        Storage::disk('public')->assertExists($snapshot->ai_annotated_path);
+    } finally {
+        @unlink($pythonLink);
+        @unlink($fakeModel);
+        @rmdir($tmpDir);
+    }
+});
+
+test('manual web photo upload skips pending status when auto analyze is disabled', function () {
+    config([
+        'services.vision.auto_analyze' => false,
+        'services.gemini.auto_analyze' => false,
+    ]);
+
+    $user = User::factory()->create(['role' => 'admin']);
+    $cycle = GrowingCycle::create([
+        'name' => 'No Auto Cycle',
+        'mushroom_variety' => 'Oyster',
+        'substrate_type' => 'Sawdust',
+        'start_date' => '2026-12-01',
+        'status' => 'active',
+    ]);
+
+    $this->actingAs($user)
+        ->postJson('/api/camera/upload', [
+            'growing_cycle_id' => $cycle->id,
+            'captured_date' => '2026-12-11',
+            'photo' => UploadedFile::fake()->image('chamber.jpg', 800, 600),
+        ])
+        ->assertOk()
+        ->assertJsonPath('snapshot.ai_status', null);
 });

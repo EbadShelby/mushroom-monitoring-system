@@ -31,7 +31,9 @@ class GrowthVisionService
             $model = (string) config('services.vision.yolo.model', '');
 
             return $python !== '' && $script !== '' && $model !== ''
-                && is_file($python) && is_file($script) && is_file($model);
+                && (is_file($python) || is_link($python))
+                && is_file($script)
+                && is_file($model);
         }
 
         return trim((string) config('services.gemini.api_key', '')) !== '';

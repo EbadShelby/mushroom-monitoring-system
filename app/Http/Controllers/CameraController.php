@@ -50,7 +50,7 @@ class CameraController extends Controller
         ]);
     }
 
-    public function store(Request $request): JsonResponse
+    public function store(Request $request, GrowthVisionService $vision): JsonResponse
     {
         $data = $request->validate([
             'growing_cycle_id' => ['required', 'integer', 'exists:growing_cycles,id'],
@@ -80,6 +80,7 @@ class CameraController extends Controller
             'file_path' => $path,
             'file_name' => $fileName,
             'uploaded_by' => $request->user()?->id,
+            'ai_status' => $vision->shouldAutoAnalyze() ? 'pending' : null,
         ]);
 
         UserLog::record('Uploaded camera snapshot', $snapshot->file_name);
@@ -93,12 +94,12 @@ class CameraController extends Controller
 
         $isNewRequest = Cache::add(
             CameraSnapshotController::CAPTURE_REQUEST_KEY,
-            ['id' => $user?->id, 'name' => $user?->name ?? 'Unknown'],
+            ['id' => $user?->id, 'name' => $user->name ?? 'Unknown'],
             now()->addMinute(),
         );
 
         if ($isNewRequest) {
-            UserLog::record('Requested camera capture', $user?->name ?? 'Unknown');
+            UserLog::record('Requested camera capture', $user->name ?? 'Unknown');
         }
 
         return response()->json(['success' => true, 'already_pending' => ! $isNewRequest], 202);
